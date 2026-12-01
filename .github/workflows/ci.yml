@@ -206,6 +206,10 @@ jobs:
     name: Smoke test on an emulator
     needs: app
     runs-on: ubuntu-latest
+    # Non-blocking since 2026-12-02: the CI emulator still dies now and
+    # then (docs/PLAN.md, "CI"). A failed smoke job still shows on the run
+    # and is read before a phase is ticked.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 

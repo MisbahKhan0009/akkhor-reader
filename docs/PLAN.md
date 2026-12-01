@@ -104,7 +104,21 @@ before its code, and a review after it.
 | Page turn | 60 fps on a mid-range phone |
 | RAM reading a 300 MB PDF | under 120 MB |
 
-## 7. Rules
+## 7. CI
+
+- Every push to `main` builds the engine library (cached by commit),
+  checks the rules, runs the unit tests, builds debug and release APKs
+  and reports their sizes, then runs the smoke test on an Android 14
+  emulator.
+- The smoke job is non-blocking (`continue-on-error`) since 2026-12-02.
+  With a cold-booted emulator (no snapshot, 4 cores, 6 GB) it passed on
+  `9aa4af0` and `116de01`, then the emulator died twice in one run on
+  `a4c7d00` (once after onboarding, once at the switch to light mode).
+  The retry still runs only when the emulator was gone at the first
+  failed check. A failed smoke job shows on the run and is read before a
+  phase's "CI green" is ticked.
+
+## 8. Rules
 
 - Commits are authored by Md. Misbah Khan only, with no co-author lines.
 - Plan before code for every phase; review after it.
