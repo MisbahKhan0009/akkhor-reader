@@ -76,4 +76,8 @@
     <string name="section_layout">लेआउट</string>
     <string name="layout_grid">कवर</string>
     <string name="layout_list">सूची</string>
+    <string name="menu_select">चुनें</string>
+    <string name="selected_count">%s चुनी गईं</string>
+    <string name="action_remove">हटाएँ</string>
+    <string name="action_finished">पूरी चिह्नित</string>
 </resources>

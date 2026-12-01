@@ -305,7 +305,8 @@ def walk(s, engine_sha):
     sh(f"am force-stop {PKG}")
     sh("cmd uimode night no")
     time.sleep(4)
-    sh(f"am start -W -n {PKG}/.MainActivity")
+    started = sh(f"am start -W -n {PKG}/.MainActivity")
+    print("Cold start with books (am start -W):", " ".join(ln.strip() for ln in started.splitlines() if "Time" in ln))
     s.wait_for("akkhor-smoke", "start in light mode, onboarding done")
     time.sleep(1)
     s.shot("10-library-light")
@@ -313,6 +314,10 @@ def walk(s, engine_sha):
     s.shot("11-settings-light")
     s.alive("light")
 
+    # Start-up timings on this emulator (not the phone targets).
+    timings = adb("logcat", "-d", "-s", "AkkhorTiming:I", check=False).decode(errors="replace")
+    print("Start-up timings:")
+    print("\n".join(ln for ln in timings.splitlines() if "ms" in ln))
     crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
     if PKG in crash:
         s.failures.append("the crash log names the app")

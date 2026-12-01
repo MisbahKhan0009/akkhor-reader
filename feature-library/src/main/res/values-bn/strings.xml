@@ -76,4 +76,8 @@
     <string name="section_layout">বিন্যাস</string>
     <string name="layout_grid">প্রচ্ছদ</string>
     <string name="layout_list">তালিকা</string>
+    <string name="menu_select">বেছে নিন</string>
+    <string name="selected_count">%sটি বাছাই করা</string>
+    <string name="action_remove">সরান</string>
+    <string name="action_finished">শেষ চিহ্নিত</string>
 </resources>

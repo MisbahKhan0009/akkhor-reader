@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,6 +138,9 @@ fun LibraryScreen(
     val shelvesText = stringResource(R.string.toast_shelves)
     val shelfDeletedText = stringResource(R.string.toast_shelf_deleted)
     var detailsFor by remember { mutableStateOf<BookEntity?>(null) }
+    // L05: the chosen books, kept across rotation; null when not selecting.
+    var selection by rememberSaveable { mutableStateOf<List<Long>?>(null) }
+    var shelfForMany by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<UndoToast?>(null) }
     LaunchedEffect(toast?.id) {
         if (toast != null) {
@@ -149,11 +154,14 @@ fun LibraryScreen(
 
     // A sheet (L06, X01, X03) covers the bottom of the screen: the shell
     // hides the tab bar while one is open.
-    val sheetOpen = detailsFor != null || blockedFor != null
+    val sheetOpen = detailsFor != null || blockedFor != null || selection != null
     LaunchedEffect(sheetOpen) { onSheet(sheetOpen) }
     BackHandler(enabled = sheetOpen) {
-        detailsFor = null
-        blockedFor = null
+        when {
+            detailsFor != null -> detailsFor = null
+            blockedFor != null -> blockedFor = null
+            else -> selection = null
+        }
     }
     val gridState = rememberLazyGridState()
     val list = settings.layout == LibraryLayout.LIST
@@ -256,22 +264,32 @@ fun LibraryScreen(
             }
             items(shown, key = { it.id }) { book ->
                 Box {
+                    val chosen = selection
                     val open: () -> Unit = {
-                        if (searching) query?.let { rememberSearch(context, it) }
-                        // Protected (X01) and unsupported (X03) books open their sheet instead.
-                        if (!book.supported || book.isProtected) { blockedFor = book } else { onOpenBook(book) }
+                        if (chosen != null) {
+                            selection = if (book.id in chosen) chosen - book.id else chosen + book.id
+                        } else {
+                            if (searching) query?.let { rememberSearch(context, it) }
+                            // Protected (X01) and unsupported (X03) books open their sheet instead.
+                            if (!book.supported || book.isProtected) { blockedFor = book } else { onOpenBook(book) }
+                        }
+                    }
+                    val longPress: () -> Unit = {
+                        if (chosen != null) { open() } else { menuFor = book }
                     }
                     if (list) {
-                        BookRow(book, words, language, first = book.id == shown.first().id, last = book.id == shown.last().id, onLongPress = { menuFor = book }, onOpen = open)
+                        BookRow(book, words, language, first = book.id == shown.first().id, last = book.id == shown.last().id, onLongPress = longPress, onOpen = open)
                     } else {
-                        BookCard(book, words, language, onLongPress = { menuFor = book }, onOpen = open)
+                        BookCard(book, words, language, onLongPress = longPress, onOpen = open)
                     }
+                    if (chosen != null) SelectedMark(book.id in chosen)
                     if (menuFor?.id == book.id) {
                         BookMenu(book, onDismiss = { menuFor = null }) { action ->
                             menuFor = null
                             val books = db.books()
                             when (action) {
                                 BookAction.DETAILS -> detailsFor = book
+                            BookAction.SELECT -> selection = listOf(book.id)
                             BookAction.ADD_TO_SHELF -> shelfFor = book
                                 BookAction.TOGGLE_FINISHED -> scope.launch {
                                     val before = books.getAll(listOf(book.id))
@@ -316,6 +334,51 @@ fun LibraryScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 AkText(title, AkTheme.type.headline, maxLines = 1)
+            }
+        }
+        selection?.let { ids ->
+            SelectionBar(
+                count = ids.size,
+                language = language,
+                onDone = { selection = null },
+                onShelf = { if (ids.isNotEmpty()) shelfForMany = true },
+                onFinished = {
+                    if (ids.isNotEmpty()) {
+                        scope.launch {
+                            val books = db.books()
+                            val before = books.getAll(ids)
+                            books.setStatus(ids, BookStatus.FINISHED, System.currentTimeMillis())
+                            toast = UndoToast(finishedText, { books.restore(before) })
+                        }
+                        selection = null
+                    }
+                },
+                onRemove = {
+                    if (ids.isNotEmpty()) {
+                        scope.launch {
+                            db.books().setRemoved(ids, true)
+                            toast = UndoToast(removedText, { db.books().setRemoved(ids, false) })
+                        }
+                        selection = null
+                    }
+                },
+            )
+            if (shelfForMany) {
+                AddToShelfPanel(
+                    shelves = shelves,
+                    // A shelf counts as ticked when every chosen book is on it.
+                    member = shelves.map { it.id }.filter { s -> ids.all { b -> membership.any { it.bookId == b && it.shelfId == s } } }.toSet(),
+                    onDismiss = { shelfForMany = false },
+                ) { add, remove, create ->
+                    shelfForMany = false
+                    scope.launch {
+                        val dao = db.shelves()
+                        val made = create.map { dao.create(it) }
+                        val before = dao.applyShelves(ids, add + made, remove)
+                        toast = UndoToast(shelvesText, { dao.restoreMembership(ids, before) })
+                    }
+                    selection = null
+                }
             }
         }
         toast?.let { t ->
@@ -417,6 +480,23 @@ private fun CountRow(
             AkText(sortName, AkTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = AkTheme.colors.accentInk)
             panel()
         }
+    }
+}
+
+/** The check on a chosen card (L05), top right. */
+@Composable
+private fun BoxScope.SelectedMark(on: Boolean) {
+    val c = AkTheme.colors
+    Box(
+        Modifier
+            .align(Alignment.TopEnd)
+            .padding(10.dp)
+            .size(28.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (on) c.accent else Color.Black.copy(alpha = 0.35f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) dev.akkhor.reader.design.AkIcon(dev.akkhor.reader.design.AkIcons.Check, c.onAccent, size = 18.dp)
     }
 }
 

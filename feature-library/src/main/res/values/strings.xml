@@ -77,4 +77,8 @@
     <string name="section_layout">Layout</string>
     <string name="layout_grid">Covers</string>
     <string name="layout_list">List</string>
+    <string name="menu_select">Select</string>
+    <string name="selected_count">%s selected</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_finished">Mark finished</string>
 </resources>

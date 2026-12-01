@@ -2,6 +2,8 @@ package dev.akkhor.reader
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import dev.akkhor.reader.data.db.AkkhorDatabase
 import dev.akkhor.reader.data.scan.Scans
 import dev.akkhor.reader.data.settings.AppSettings
@@ -38,6 +40,7 @@ class AkkhorApplication : Application() {
         AppLanguage.migrate(this)
         // Begun here, before any screen or worker runs; every engine call
         // waits for this one start (fonts registered, cache folder set).
+        val begun = SystemClock.elapsedRealtime()
         Engine.begin(cacheDir.resolve("akkhor"))
         startup = scope.async(Dispatchers.IO) {
             val settings = runCatching {
@@ -45,6 +48,7 @@ class AkkhorApplication : Application() {
                 AkkhorDatabase.get(this@AkkhorApplication).openHelper.writableDatabase
                 Settings(this@AkkhorApplication).current()
             }.getOrDefault(AppSettings())
+            Log.i(TIMING, "room and settings ${SystemClock.elapsedRealtime() - begun} ms")
             // Keeps the library fresh: unchanged files are skipped, so this is quick.
             if (settings.onboardingDone) Scans.start(this@AkkhorApplication)
             settings
@@ -52,6 +56,9 @@ class AkkhorApplication : Application() {
         engine = scope.async {
             try {
                 Engine.awaitStarted()
+                // Measured against the cold-start target (A1 review #14); the
+                // smoke test prints these lines.
+                Log.i(TIMING, "engine start ${SystemClock.elapsedRealtime() - begun} ms")
                 EngineStatus.Ready(Engine.version())
             } catch (e: EngineUnavailable) {
                 EngineStatus.Unavailable(e.message ?: "unavailable")
@@ -66,3 +73,6 @@ sealed interface EngineStatus {
 
     data class Unavailable(val reason: String) : EngineStatus
 }
+
+/** Log tag of start-up timings. */
+internal const val TIMING = "AkkhorTiming"

@@ -52,7 +52,7 @@ import dev.akkhor.reader.design.pressScale
 import java.util.Date
 
 /** What the book menu can do (L04, part of it in A2). */
-internal enum class BookAction { DETAILS, ADD_TO_SHELF, TOGGLE_FINISHED, REMOVE }
+internal enum class BookAction { DETAILS, SELECT, ADD_TO_SHELF, TOGGLE_FINISHED, REMOVE }
 
 /**
  * The book menu (L04): grows over the long-pressed card, on the
@@ -74,6 +74,8 @@ internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAc
                 .semantics { paneTitle = title },
         ) {
             MenuRow(stringResource(R.string.menu_details)) { onAction(BookAction.DETAILS) }
+            Hairline()
+            MenuRow(stringResource(R.string.menu_select)) { onAction(BookAction.SELECT) }
             Hairline()
             MenuRow(stringResource(R.string.menu_add_to_shelf)) { onAction(BookAction.ADD_TO_SHELF) }
             Hairline()
@@ -286,5 +288,57 @@ internal fun BoxScope.BlockedBookSheet(
         AkButton(stringResource(R.string.keep_in_library), onClose, Modifier.fillMaxWidth(), primary = false)
         AkButton(stringResource(R.string.menu_remove), onRemove, Modifier.fillMaxWidth(), primary = false)
         AkText(stringResource(R.string.remove_note), AkTheme.type.footnote, color = c.t2)
+    }
+}
+
+/**
+ * The multi-select bar (L05) in place of the tab bar: how many are
+ * chosen, Done, and Add to shelf, Mark finished, Remove (with Undo).
+ */
+@Composable
+internal fun BoxScope.SelectionBar(
+    count: Int,
+    language: String,
+    onDone: () -> Unit,
+    onShelf: () -> Unit,
+    onFinished: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val c = AkTheme.colors
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.glassSolid, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AkText(
+                LibraryLogic.digits(stringResource(R.string.selected_count, count.toString()), language),
+                AkTheme.type.headline,
+                Modifier.weight(1f).padding(start = 4.dp),
+            )
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .pressScale(interaction)
+                    .clickable(interaction, indication = null, role = Role.Button, onClick = onDone)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AkText(stringResource(R.string.done), AkTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            dev.akkhor.reader.design.AkChip(stringResource(R.string.menu_add_to_shelf), false, onShelf, Modifier.weight(1f))
+            dev.akkhor.reader.design.AkChip(stringResource(R.string.action_finished), false, onFinished, Modifier.weight(1f))
+            dev.akkhor.reader.design.AkChip(stringResource(R.string.action_remove), false, onRemove, Modifier.weight(1f))
+        }
     }
 }
