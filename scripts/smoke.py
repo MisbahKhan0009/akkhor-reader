@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Smoke test on an emulator: the app opens and the shell works.
+
+Installs the APK, starts the app, walks the tabs and the three interface
+languages in dark and light, and fails when a screen is missing, the
+engine did not load (its version must show in Settings) or the app
+crashed. Screens are found through the accessibility tree (uiautomator),
+so the test also checks that TalkBack sees the labels.
+
+Usage: smoke.py APK OUT_DIR ENGINE_SHA
+Screenshots go to OUT_DIR as PNG files.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "dev.akkhor.reader"
+
+
+def adb(*args, check=True):
+    r = subprocess.run(["adb", *args], capture_output=True, check=False)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"adb {' '.join(args)}: {r.stderr.decode(errors='replace')}")
+    return r.stdout
+
+
+def sh(cmd):
+    return adb("shell", cmd).decode(errors="replace").strip()
+
+
+class Smoke:
+    def __init__(self, out):
+        self.out = out
+        self.failures = []
+        os.makedirs(out, exist_ok=True)
+
+    def shot(self, name):
+        with open(os.path.join(self.out, f"{name}.png"), "wb") as f:
+            f.write(adb("exec-out", "screencap", "-p"))
+        print(f"shot {name}")
+
+    def nodes(self):
+        for _ in range(3):
+            adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+            raw = adb("shell", "cat", "/sdcard/ui.xml", check=False)
+            try:
+                root = ET.fromstring(raw)
+                break
+            except ET.ParseError:
+                time.sleep(1)
+        else:
+            return []
+        found = []
+        for n in root.iter("node"):
+            if n.get("package") != PKG:
+                continue
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            box = tuple(int(v) for v in m.groups()) if m else None
+            found.append((n.get("text", ""), n.get("content-desc", ""), box))
+        return found
+
+    def find(self, label):
+        """The node whose text or description is [label], else one that contains it."""
+        nodes = self.nodes()
+        for text, desc, box in nodes:
+            if label in (text, desc):
+                return box
+        for text, desc, box in nodes:
+            if label in text or label in desc:
+                return box
+        return None
+
+    def expect(self, label, what):
+        box = self.find(label)
+        if box is None:
+            self.failures.append(f"{what}: '{label}' not on screen")
+            print(f"FAIL {what}: '{label}' not on screen")
+        else:
+            print(f"ok   {what}: '{label}'")
+        return box
+
+    def tap(self, label, what):
+        box = self.expect(label, what)
+        if box:
+            x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+            sh(f"input tap {x} {y}")
+            time.sleep(2.5)
+
+    def alive(self, what):
+        pid = adb("shell", "pidof", PKG, check=False).decode().strip()
+        if not pid:
+            self.failures.append(f"{what}: the app is not running")
+            print(f"FAIL {what}: the app is not running")
+
+
+def main():
+    apk, out, engine_sha = sys.argv[1], sys.argv[2], sys.argv[3]
+    s = Smoke(out)
+    print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
+    adb("install", "-r", apk)
+    adb("logcat", "-c", check=False)
+
+    # Dark, English (the emulator's language), cold start.
+    sh("cmd uimode night yes")
+    sh(f"am start -n {PKG}/.MainActivity")
+    time.sleep(0.4)
+    s.shot("01-splash")
+    time.sleep(4)
+    s.shot("02-library-dark")
+    s.expect("Library", "large title and tab")
+    s.expect("Your books will show here.", "library placeholder")
+    s.expect("Search books and text", "search button label")
+    s.alive("cold start")
+
+    s.tap("Archive", "archive tab")
+    s.shot("03-archive-dark")
+    s.tap("Notes", "notes tab")
+    s.expect("Highlights and notes will show here.", "notes placeholder")
+    # Back on another tab returns to the Library.
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1.5)
+    s.expect("Your books will show here.", "back returns to the Library")
+    s.alive("back")
+
+    s.tap("Settings", "settings tab")
+    s.shot("04-settings-dark")
+    s.expect(engine_sha[:7], "engine loaded, its version in Settings")
+
+    s.tap("বাংলা", "Bangla")
+    time.sleep(2)
+    s.shot("05-settings-bn")
+    s.expect("সেটিংস", "Bangla interface")
+    s.tap("লাইব্রেরি", "Bangla library tab")
+    s.shot("06-library-bn")
+    s.tap("সেটিংস", "Bangla settings tab")
+    s.tap("हिन्दी", "Hindi")
+    time.sleep(2)
+    s.shot("07-settings-hi")
+    s.expect("सेटिंग्स", "Hindi interface")
+    s.tap("English", "English")
+    time.sleep(2)
+    s.expect("Settings", "back in English")
+
+    # Light follows the phone.
+    sh("cmd uimode night no")
+    time.sleep(3)
+    s.shot("08-settings-light")
+    s.tap("Library", "library tab, light")
+    s.shot("09-library-light")
+    s.alive("light")
+
+    crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
+    if PKG in crash:
+        s.failures.append("the crash log names the app")
+        print(crash[-4000:])
+    errors = adb("logcat", "-d", "*:E", check=False).decode(errors="replace")
+    mine = [ln for ln in errors.splitlines() if "akkhor" in ln.lower()]
+    if mine:
+        print("Error lines that name the app:")
+        print("\n".join(mine[-40:]))
+
+    if s.failures:
+        print("\nSmoke test failed:\n- " + "\n- ".join(s.failures))
+        return 1
+    print("\nSmoke test passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

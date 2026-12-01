@@ -158,6 +158,8 @@ jobs:
           done
           manifests=(app/build/intermediates/**/release*/**/AndroidManifest.xml)
           python3 -I scripts/guard.py permissions app/build/outputs/apk/**/*.permissions.txt "${manifests[@]}"
+          echo "arm64 release APK:"
+          cat app/build/outputs/apk/release/app-arm64-v8a-release.apk.permissions.txt
 
       - name: Sizes
         run: bash scripts/size_report.sh | tee -a "$GITHUB_STEP_SUMMARY"
@@ -168,6 +170,14 @@ jobs:
           path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
 
+      - name: APK for the smoke test
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-apk
+          path: app/build/outputs/apk/debug/app-x86_64-debug.apk
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -175,4 +185,84 @@ jobs:
           name: test-reports-${{ steps.tag.outputs.tag }}
           path: '**/build/reports/tests/'
           retention-days: 7
+          if-no-files-found: ignore
+
+  smoke:
+    name: Smoke test on an emulator
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Artifact tag
+        id: tag
+        run: echo "tag=$(date -u +%Y%m%d)-run${{ github.run_number }}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: smoke-apk
+          path: smoke-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator cache
+        id: avd
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-35-x86_64-google_apis-v1
+
+      - name: Emulator snapshot
+        if: steps.avd.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "Emulator snapshot saved."
+
+      # The splash, the tabs, back, the engine version in Settings, Bangla,
+      # Hindi, dark and light (scripts/smoke.py).
+      - name: Smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 -I scripts/smoke.py smoke-apk/app-x86_64-debug.apk screens "$(cat engine.lock)"
+
+      # Small copies of the screenshots in the log, so they can be read
+      # where artifacts cannot be downloaded.
+      - name: Screens in the log
+        if: always()
+        run: |
+          shopt -s nullglob
+          files=(screens/*.png)
+          [ ${#files[@]} -gt 0 ] || exit 0
+          python3 -m pip install --quiet --user pillow
+          for f in "${files[@]}"; do
+            python3 -c "import sys; from PIL import Image; im = Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((360, 800)); im.save(sys.argv[2], quality=72)" "$f" "${f%.png}.jpg"
+            echo "=== SCREEN $(basename "${f%.png}") ==="
+            base64 -w 0 "${f%.png}.jpg"; echo
+            echo "=== END ==="
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ steps.tag.outputs.tag }}
+          path: screens
+          retention-days: 14
           if-no-files-found: ignore

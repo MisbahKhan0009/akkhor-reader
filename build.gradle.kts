@@ -49,3 +49,13 @@ subprojects {
         }
     }
 }
+
+// Every unit test is named in the CI log, with full traces on failure.
+subprojects {
+    tasks.withType<Test>().configureEach {
+        testLogging {
+            events("passed", "skipped", "failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}

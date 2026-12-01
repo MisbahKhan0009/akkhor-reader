@@ -139,8 +139,8 @@ fun Modifier.glass(shape: Shape, kind: GlassKind = GlassKind.Regular, floating: 
         GlassKind.TextCarrying -> c.glassText
         GlassKind.TabBar -> c.tabBar
     }
-    val backdrop = LocalGlassBackdrop.current
-    val blur = LocalGlassBlur.current && backdrop != null
+    // The backdrop to blur, or null for the opaque twin.
+    val backdrop = LocalGlassBackdrop.current?.takeIf { LocalGlassBlur.current }
     val style = remember(tint, c.bg) {
         HazeBlurStyle {
             blurRadius(GlassBlur)
@@ -161,7 +161,7 @@ fun Modifier.glass(shape: Shape, kind: GlassKind = GlassKind.Regular, floating: 
         .dropShadow(shape, Shadow(radius = c.shadowTight.blur.dp, color = c.shadowTight.color, offset = DpOffset(0.dp, c.shadowTight.offsetY.dp)))
         .clip(shape)
         .then(
-            if (blur && backdrop != null) {
+            if (backdrop != null) {
                 Modifier.hazeBlur(input = HazeInput.Backdrop(backdrop), style = style)
             } else {
                 Modifier.background(c.glassSolid)
@@ -191,8 +191,7 @@ internal fun sheenBrush(strength: Float): Brush = Brush.verticalGradient(
 @Composable
 internal fun Modifier.bevelBackdrop(shape: Shape): Modifier {
     val c = AkTheme.colors
-    val backdrop = LocalGlassBackdrop.current
-    val blur = LocalGlassBlur.current && backdrop != null
+    val backdrop = LocalGlassBackdrop.current?.takeIf { LocalGlassBlur.current }
     val style = remember(c.bg) {
         HazeBlurStyle {
             blurRadius(BevelBlur)
@@ -201,7 +200,7 @@ internal fun Modifier.bevelBackdrop(shape: Shape): Modifier {
         }
     }
     return this.clip(shape).then(
-        if (blur && backdrop != null) {
+        if (backdrop != null) {
             Modifier.hazeBlur(input = HazeInput.Backdrop(backdrop), style = style)
         } else {
             Modifier.background(c.glassSolid)
