@@ -32,6 +32,9 @@ SOURCES = {
     "coroutines": (CENTRAL, "org.jetbrains.kotlinx", "kotlinx-coroutines-core"),
     "room": (GOOGLE, "androidx.room", "room-runtime"),
     "datastore": (GOOGLE, "androidx.datastore", "datastore-preferences"),
+    "work": (GOOGLE, "androidx.work", "work-runtime-ktx"),
+    "robolectric": (CENTRAL, "org.robolectric", "robolectric"),
+    "androidx-test-core": (GOOGLE, "androidx.test", "core"),
     "junit": (CENTRAL, "junit", "junit"),
     "orgjson": (CENTRAL, "org.json", "json"),
 }

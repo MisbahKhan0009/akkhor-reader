@@ -141,6 +141,17 @@ jobs:
       - name: Unit tests, debug and release APKs
         run: gradle --continue testDebugUnitTest assembleDebug assembleRelease
 
+      # Room writes the schema at build time; the committed copy must match,
+      # so a schema change always comes with its file (and a migration).
+      - name: Room schema is committed
+        run: |
+          if [ -n "$(git status --porcelain -- data/schemas)" ]; then
+            echo "The Room schema differs from the committed one. Commit data/schemas:"
+            git status --porcelain -- data/schemas
+            find data/schemas -name '*.json' -print -exec cat {} \;
+            exit 1
+          fi
+
       # Both graphs: a library's debugImplementation reaches the debug APK.
       - name: No Material in the debug and release dependency graphs
         run: |

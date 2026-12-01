@@ -1,0 +1,125 @@
+package dev.akkhor.reader.data.covers
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import dev.akkhor.reader.data.db.AkkhorDatabase
+import dev.akkhor.reader.data.db.BookEntity
+import dev.akkhor.reader.engine.DrawnSize
+import dev.akkhor.reader.engine.Engine
+import dev.akkhor.reader.engine.EngineError
+import kotlinx.coroutines.CancellationException
+import java.io.File
+
+/** Where covers live: `files/covers/<fingerprint>.webp`. */
+object Covers {
+    /** Twice the grid card (about 104 x 156 dp at xxhdpi): sharp, still small. */
+    const val WIDTH = 312
+    const val HEIGHT = 468
+
+    /** Stored in cover_file when the book has no cover: the card is drawn from the title. */
+    const val NONE = ""
+
+    fun dir(context: Context): File = File(context.filesDir, "covers").apply { mkdirs() }
+
+    fun file(context: Context, name: String): File = File(dir(context), name)
+}
+
+/**
+ * Renders covers after a scan, newest books first: the engine draws the
+ * cover into a bitmap twice the card size, saved as WebP (quality 82),
+ * with the tint from its lower third. Books without a cover get
+ * [Covers.NONE] and a tint from their title. Pages and length are stored
+ * on the way (the book is open anyway).
+ */
+class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val db = AkkhorDatabase.get(applicationContext)
+        val books = db.books().needingCovers()
+        val bitmap = Bitmap.createBitmap(Covers.WIDTH, Covers.HEIGHT, Bitmap.Config.ARGB_8888)
+        try {
+            for (book in books) {
+                if (isStopped) break
+                try {
+                    makeCover(db, book, bitmap)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A book that will not draw gets the title card; opening it shows the error.
+                    db.books().setCover(book.id, Covers.NONE, CoverTint.fromTitle(book.displayTitle))
+                }
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        return Result.success()
+    }
+
+    private suspend fun makeCover(db: AkkhorDatabase, book: BookEntity, bitmap: Bitmap) {
+        bitmap.eraseColor(0)
+        val drawn: DrawnSize? = when {
+            !book.supported -> null
+            book.isProtected || book.passwordNeeded -> peekCover(book, bitmap)
+            else -> try {
+                openCover(db, book, bitmap)
+            } catch (e: EngineError) {
+                peekCover(book, bitmap)
+            }
+        }
+        if (drawn == null || drawn.width <= 0 || drawn.height <= 0) {
+            db.books().setCover(book.id, Covers.NONE, CoverTint.fromTitle(book.displayTitle))
+            return
+        }
+        val w = drawn.width.coerceAtMost(bitmap.width)
+        val h = drawn.height.coerceAtMost(bitmap.height)
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val tint = CoverTint.fromPixels(pixels, w, h)
+        val name = (book.fingerprint ?: "book-${book.id}") + ".webp"
+        val cropped = Bitmap.createBitmap(bitmap, 0, 0, w, h)
+        try {
+            val target = Covers.file(applicationContext, name)
+            val tmp = File(target.path + ".part")
+            tmp.outputStream().use { out ->
+                @Suppress("DEPRECATION")
+                val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+                cropped.compress(format, 82, out)
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return
+            }
+        } finally {
+            if (cropped !== bitmap) cropped.recycle()
+        }
+        db.books().setCover(book.id, name, tint)
+    }
+
+    private suspend fun openCover(db: AkkhorDatabase, book: BookEntity, bitmap: Bitmap): DrawnSize? {
+        val draw: suspend (dev.akkhor.reader.engine.Book) -> DrawnSize? = { b ->
+            runCatching {
+                val info = b.info()
+                val pages = if (info.reflowable) null else b.count()
+                db.books().setLength(book.id, pages, info.length.takeIf { it > 0 })
+            }
+            b.renderCover(bitmap)
+        }
+        return if (!book.path.startsWith("content:")) {
+            Engine.withBook(book.path, block = draw)
+        } else {
+            val pfd = applicationContext.contentResolver.openFileDescriptor(Uri.parse(book.path), "r") ?: return null
+            pfd.use { Engine.withBook(it, book.name, block = draw) }
+        }
+    }
+
+    private suspend fun peekCover(book: BookEntity, bitmap: Bitmap): DrawnSize? =
+        if (!book.path.startsWith("content:")) {
+            Engine.renderPeekCover(book.path, bitmap)
+        } else {
+            val pfd = applicationContext.contentResolver.openFileDescriptor(Uri.parse(book.path), "r") ?: return null
+            pfd.use { Engine.renderPeekCover(it, book.name, bitmap) }
+        }
+}
