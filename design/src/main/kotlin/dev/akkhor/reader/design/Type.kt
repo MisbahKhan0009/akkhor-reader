@@ -13,9 +13,8 @@ import androidx.compose.ui.unit.sp
  * on titles and -0.012em on body; Bangla and Hindi are one step larger,
  * line height about 1.45 and no letter spacing.
  *
- * TODO(A2): bundle Inter, Noto Sans Bengali and Noto Sans Devanagari as
- * font resources and use them here. Until then the system sans-serif
- * stands in for all three.
+ * The fonts are bundled ([AkFonts]); each interface language gets its
+ * own family.
  */
 @Immutable
 data class AkType(
@@ -43,10 +42,8 @@ data class AkType(
     val tabLabel: TextStyle,
 )
 
-private val UiFamily: FontFamily = FontFamily.SansSerif
-
-private fun style(size: Int, line: Int, weight: FontWeight, tracking: TextUnit) = TextStyle(
-    fontFamily = UiFamily,
+private fun style(size: Int, line: Int, weight: FontWeight, tracking: TextUnit, family: FontFamily = AkFonts.Inter) = TextStyle(
+    fontFamily = family,
     fontSize = size.sp,
     lineHeight = line.sp,
     fontWeight = weight,
@@ -72,17 +69,26 @@ val EnglishType = AkType(
     tabLabel = style(12, 14, FontWeight.SemiBold, NoTracking),
 )
 
-/** The Bangla and Hindi interface: one step larger, taller lines, no tracking. */
-val IndicType = AkType(
-    largeTitle = style(36, 52, FontWeight.Bold, NoTracking),
-    title1 = style(30, 44, FontWeight.Bold, NoTracking),
-    title2 = style(24, 35, FontWeight.Bold, NoTracking),
-    title3 = style(21, 30, FontWeight.SemiBold, NoTracking),
-    headline = style(18, 26, FontWeight.SemiBold, NoTracking),
-    body = style(18, 26, FontWeight.Normal, NoTracking),
-    callout = style(17, 25, FontWeight.Normal, NoTracking),
-    subhead = style(16, 23, FontWeight.Normal, NoTracking),
-    footnote = style(14, 20, FontWeight.Normal, NoTracking),
-    caption = style(13, 19, FontWeight.Normal, NoTracking),
-    tabLabel = style(13, 17, FontWeight.Medium, NoTracking),
+/** The Bangla and Hindi interface: one step larger, taller lines, no tracking, in [family]. */
+fun indicType(family: FontFamily) = AkType(
+    largeTitle = style(36, 52, FontWeight.Bold, NoTracking, family),
+    title1 = style(30, 44, FontWeight.Bold, NoTracking, family),
+    title2 = style(24, 35, FontWeight.Bold, NoTracking, family),
+    title3 = style(21, 30, FontWeight.SemiBold, NoTracking, family),
+    headline = style(18, 26, FontWeight.SemiBold, NoTracking, family),
+    body = style(18, 26, FontWeight.Normal, NoTracking, family),
+    callout = style(17, 25, FontWeight.Normal, NoTracking, family),
+    subhead = style(16, 23, FontWeight.Normal, NoTracking, family),
+    footnote = style(14, 20, FontWeight.Normal, NoTracking, family),
+    caption = style(13, 19, FontWeight.Normal, NoTracking, family),
+    tabLabel = style(13, 17, FontWeight.Medium, NoTracking, family),
 )
+
+/** The Bangla interface (Noto Sans Bengali). */
+val BengaliType = indicType(AkFonts.Bengali)
+
+/** The Hindi interface (Noto Sans Devanagari). */
+val DevanagariType = indicType(AkFonts.Devanagari)
+
+/** The Bangla ladder, kept for callers that only know "Indic". */
+val IndicType = BengaliType

@@ -71,7 +71,7 @@ fun AkkhorShell(
     val engine by produceState<EngineStatus?>(null) { value = app.engine.await() }
     val settingsStore = remember(context) { Settings(context) }
     val startup by produceState<AppSettings?>(null) { value = app.startup.await() }
-    AkTheme(indic = AppLanguage.isIndic(language)) {
+    AkTheme(indic = AppLanguage.isIndic(language), language = language) {
         val first = startup
         if (first == null) {
             Box(Modifier.fillMaxSize().background(SplashGround))
