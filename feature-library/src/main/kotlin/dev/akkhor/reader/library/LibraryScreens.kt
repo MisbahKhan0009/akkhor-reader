@@ -50,7 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -168,13 +174,32 @@ fun LibraryScreen(
     }
     val gridState = rememberLazyGridState()
     val list = settings.layout == LibraryLayout.LIST
+    // Pull to refresh: a drag down past the top by 96 dp starts a scan
+    // when the finger lifts; the count row then says it is looking.
+    val pullThreshold = with(LocalDensity.current) { 96.dp.toPx() }
+    val pullConnection = remember(context) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) pulled += available.y else if (consumed.y < 0f) pulled = 0f
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pulled > pullThreshold) Scans.start(context)
+                pulled = 0f
+                return Velocity.Zero
+            }
+        }
+    }
     val scrolled by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
 
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             // L13 is one column of 84 dp rows; L01 is cards.
             columns = if (list) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 150.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().nestedScroll(pullConnection),
             state = gridState,
             contentPadding = PaddingValues(
                 start = 16.dp,
