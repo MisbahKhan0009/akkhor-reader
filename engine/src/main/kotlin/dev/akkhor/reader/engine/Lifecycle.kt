@@ -12,12 +12,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * One shared start for the whole process. [begin] starts the work once;
@@ -53,24 +52,29 @@ internal class StartGate(
 /**
  * Gets something that must be released (a book handle, an export, a
  * search) without leaking it when the caller is cancelled. [acquire] runs
- * to the end on [dispatcher] even if the caller is cancelled meanwhile;
- * then, if the caller was cancelled, [release] runs and the cancellation
- * is thrown. An [acquire] that throws has nothing to release.
+ * to the end on [dispatcher] even if the caller is cancelled meanwhile.
+ * `withContext` drops its result when the caller was cancelled by the
+ * time it resumes (prompt cancellation), so the value is kept aside
+ * inside the block: if the caller never gets it, [release] runs and the
+ * cancellation is thrown. An [acquire] that throws has nothing to release.
  */
 internal suspend fun <T> acquireSafely(
     dispatcher: CoroutineDispatcher,
     acquire: () -> T,
     release: suspend (T) -> Unit,
 ): T {
-    val value = withContext(dispatcher + NonCancellable) { jsonGuard(acquire) }
+    val held = AtomicReference<Holder<T>?>(null)
     try {
-        currentCoroutineContext().ensureActive()
+        return withContext(dispatcher + NonCancellable) {
+            jsonGuard(acquire).also { held.set(Holder(it)) }
+        }
     } catch (e: CancellationException) {
-        withContext(NonCancellable) { release(value) }
+        held.getAndSet(null)?.let { withContext(NonCancellable) { release(it.value) } }
         throw e
     }
-    return value
 }
+
+private class Holder<T>(val value: T)
 
 /** Opens with [open], runs [block], and always closes, also when cancelled. */
 internal suspend fun <B, R> using(open: suspend () -> B, close: suspend (B) -> Unit, block: suspend (B) -> R): R {
