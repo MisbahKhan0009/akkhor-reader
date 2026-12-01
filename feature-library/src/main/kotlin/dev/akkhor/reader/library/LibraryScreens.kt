@@ -27,12 +27,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -69,6 +74,7 @@ import dev.akkhor.reader.data.settings.SortOrder
 import dev.akkhor.reader.design.AkButton
 import dev.akkhor.reader.design.AkChip
 import dev.akkhor.reader.design.AkText
+import dev.akkhor.reader.design.AkSprings
 import dev.akkhor.reader.design.AkTheme
 import dev.akkhor.reader.design.BodyText
 import dev.akkhor.reader.design.TopLevelScreen
@@ -135,10 +141,14 @@ fun LibraryScreen(
     val finishedText = stringResource(R.string.toast_finished)
     val unreadText = stringResource(R.string.toast_unread)
 
+    val gridState = rememberLazyGridState()
+    val scrolled by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
+
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 150.dp),
             modifier = Modifier.fillMaxSize(),
+            state = gridState,
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -257,6 +267,31 @@ fun LibraryScreen(
                         }
                     }
                 }
+            }
+        }
+        // L14: once the large title has scrolled away, a 17 dp centred title
+        // fades in on glass; tapping it scrolls back to the top.
+        AnimatedVisibility(
+            visible = scrolled,
+            enter = fadeIn(AkSprings.fade()),
+            exit = fadeOut(AkSprings.fade()),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            val topInteraction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    // The opaque glass twin: this bar sits inside the screen's
+                    // Haze source, and glass never blurs its own source.
+                    .background(AkTheme.colors.glassSolid)
+                    .statusBarsPadding()
+                    .heightIn(min = 44.dp)
+                    .clickable(topInteraction, indication = null, role = Role.Button) {
+                        scope.launch { gridState.animateScrollToItem(0) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                AkText(title, AkTheme.type.headline, maxLines = 1)
             }
         }
         toast?.let { t ->

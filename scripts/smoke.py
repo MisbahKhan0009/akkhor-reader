@@ -154,6 +154,10 @@ def main():
     # A text book's title is its first line (the engine's peek).
     sh("printf 'akkhor-smoke\\nA short book in plain text for the smoke test.\\n' > /sdcard/Download/akkhor-smoke.txt")
     sh(f"appops set {PKG} MANAGE_EXTERNAL_STORAGE allow")
+    pdf = os.path.join(out, "akkhor-pdf.pdf")
+    with open(pdf, "wb") as f:
+        f.write(tiny_pdf())
+    adb("push", pdf, "/sdcard/Download/akkhor-pdf.pdf")
     # The emulator's own launcher is slow on CI and raises "isn't
     # responding" dialogs over the app: hide them and switch it off.
     sh("settings put global hide_error_dialogs 1")
@@ -188,6 +192,33 @@ def main():
     return status
 
 
+def tiny_pdf():
+    """A one-page PDF with a title, an author and a coloured page, so the
+    first scan also peeks, fingerprints and renders a PDF cover."""
+    content = (b"0.16 0.32 0.62 rg 0 0 300 450 re f "
+               b"BT /F1 30 Tf 1 1 1 rg 30 380 Td (Akkhor) Tj ET")
+    objects = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 450]/Contents 4 0 R"
+        b"/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n" % len(content) + content + b"\nendstream",
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+        b"<</Title(akkhor-pdf)/Author(Akkhor Test)>>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<</Size %d/Root 1 0 R/Info 6 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
 def walk(s, engine_sha):
     # Dark, English (the emulator's language), cold start: onboarding.
     sh("cmd uimode night yes")
@@ -200,7 +231,7 @@ def walk(s, engine_sha):
     s.tap("Continue", "continue")
     # Access is already given, so the scan starts (O04) and finds the book.
     s.wait_for("Open library", "scan finished, ready screen (O05)", seconds=60)
-    s.expect("1 book in 1 folder", "ready summary")
+    s.expect("2 books in 1 folder", "ready summary")
     s.shot("03-ready")
     s.tap("Open library", "open library")
     s.wait_for("akkhor-smoke", "the book's card in the Library", seconds=30)
@@ -208,6 +239,8 @@ def walk(s, engine_sha):
     s.shot("04-library-dark")
     s.expect("Library", "large title and tab")
     s.expect("TXT · New", "card label")
+    s.wait_for("akkhor-pdf", "the PDF's card, its title from the file")
+    s.expect("PDF · New", "PDF card label")
     s.expect("Search books and text", "search button label")
     s.alive("cold start")
 
