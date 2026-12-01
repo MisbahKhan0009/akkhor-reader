@@ -5,9 +5,12 @@ The mark: five book spines in the upper half of a dark rounded square, a
 glass band over the lower half, and an orange "অ" in it. Values come from
 the O01 board's `.mark` rules, in units of the mark's width (0 to 100).
 
-Usage: make_mark.py NotoSerifBengali-Regular.ttf OUT_RES_DIR
+Usage: make_mark.py NotoSerifBengali-Regular.ttf APP_RES_DIR DESIGN_RES_DIR
 Writes drawable/splash_mark.xml, drawable/ic_launcher_foreground.xml and
-drawable/ic_launcher_monochrome.xml. Needs fontTools.
+drawable/ic_launcher_monochrome.xml under APP_RES_DIR, and
+drawable/akkhor_mark.xml (the plain square mark, for screens to clip)
+under DESIGN_RES_DIR. Needs fontTools. The font is the engine's
+fonts/NotoSerifBengali-Regular.ttf.
 """
 import os
 import sys
@@ -99,8 +102,9 @@ def vector(width_dp, viewport, elements):
 
 
 def main():
-    font_path, res = sys.argv[1], sys.argv[2]
+    font_path, res, design_res = sys.argv[1], sys.argv[2], sys.argv[3]
     os.makedirs(os.path.join(res, "drawable"), exist_ok=True)
+    os.makedirs(os.path.join(design_res, "drawable"), exist_ok=True)
     # Splash icon: 240 dp, shown inside a 160 dp circle of #1D1D20 (the
     # icon background colour), so the mark fills the circle's square.
     splash = [(rrect(40, 40, 160, 160, 41.6), BG, None)] + paths(font_path, 160, 40, 40)
@@ -115,6 +119,11 @@ def main():
     ]:
         with open(os.path.join(res, "drawable", name), "w", encoding="utf-8") as f:
             f.write(body)
+    # The mark itself on its square ground: screens clip it (the splash
+    # exit animation opens a circle into the 26% rounded square).
+    square = [(rrect(0, 0, 100, 100, 0.01), BG, None)] + paths(font_path, 100, 0, 0)
+    with open(os.path.join(design_res, "drawable", "akkhor_mark.xml"), "w", encoding="utf-8") as f:
+        f.write(vector(112, 100, square))
 
 
 if __name__ == "__main__":

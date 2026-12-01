@@ -16,6 +16,7 @@ dependencies {
     api(libs.compose.animation)
     api(libs.haze)
     api(libs.haze.blur)
+    implementation(libs.androidx.core)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 }
