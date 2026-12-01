@@ -56,6 +56,7 @@ Taken so work can go on; Misbah can change any of them.
 | Engine | `libakkhor.so` built by this repo's CI from a pinned engine commit with cargo-ndk (arm64-v8a, armeabi-v7a, x86_64); `dev.akkhor.Native` copied from the engine as-is |
 | Data | Room (books, shelves, positions, highlights, notes, sessions), DataStore (settings) |
 | Background work | WorkManager (scan, covers, page counts) |
+| Fonts | Inter, Noto Sans Bengali, Noto Sans Devanagari, bundled (OFL), subset |
 | Navigation | own small navigator (state-based, shared-element transitions), no navigation-compose Material deps |
 | Build | Gradle (Kotlin DSL, version catalog), R8, resource shrinking, ABI splits; CI on GitHub Actions builds debug and release APKs on every push and reports their size |
 
@@ -86,7 +87,7 @@ before its code, and a review after it.
 | Phase | Content |
 |---|---|
 | A1 Skeleton | Gradle modules, CI building the engine and the APK with a size report, `:engine` wrapper over the whole interface, `:design` tokens and base components, three languages, app shell with the tab bar. Done 2026-12-02 ([review](reviews/A1.md)). |
-| A2 Library | Onboarding (O01 to O05), scanning, Room, covers, Library (L01 to L14), book details, search over titles. |
+| A2 Library | Onboarding (O01 to O05), scanning, Room, covers, Library (L01 to L14), book details, search over titles. In progress since 2026-12-02 ([where it stands](phases/A2.md#where-it-stands)). |
 | A3 Reader | Page view (PDF, CBZ) and reflow (EPUB, TXT, MOBI, FB2, PDF reflow), immersive and chrome states, themes, Appearance, side bar with knots, hold-to-repeat, positions saved, contents, go to page, end of book. |
 | A4 Annotations and search | Selection, highlights, notes, bookmarks, search in book and library, Notes tab and export. |
 | A5 Sharing and PDF extras | Share sheet, page range export with progress, quote cards, figure zoom, receiving files. |
