@@ -42,7 +42,8 @@ class Smoke:
             f.write(adb("exec-out", "screencap", "-p"))
         print(f"shot {name}")
 
-    def nodes(self):
+    def all_nodes(self):
+        """(package, text, description, box) of every node on screen."""
         for _ in range(3):
             adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
             raw = adb("shell", "cat", "/sdcard/ui.xml", check=False)
@@ -55,12 +56,26 @@ class Smoke:
             return []
         found = []
         for n in root.iter("node"):
-            if n.get("package") != PKG:
-                continue
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
             box = tuple(int(v) for v in m.groups()) if m else None
-            found.append((n.get("text", ""), n.get("content-desc", ""), box))
+            found.append((n.get("package", ""), n.get("text", ""), n.get("content-desc", ""), box))
         return found
+
+    def nodes(self):
+        """The app's nodes, after closing any "isn't responding" dialog of the emulator."""
+        nodes = self.all_nodes()
+        for _ in range(3):
+            if not any("isn't responding" in text for _, text, _, _ in nodes):
+                break
+            wait = [box for _, text, _, box in nodes if text == "Wait" and box]
+            if not wait:
+                break
+            box = wait[0]
+            print("     (an emulator dialog said an app isn't responding: tapped Wait)")
+            sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+            time.sleep(1)
+            nodes = self.all_nodes()
+        return [(text, desc, box) for pkg, text, desc, box in nodes if pkg == PKG]
 
     def find(self, label):
         """The node whose text or description is [label], else one that contains it."""
@@ -113,6 +128,10 @@ def main():
     s = Smoke(out)
     print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
     adb("install", "-r", apk)
+    # The emulator's own launcher is slow on CI and raises "isn't
+    # responding" dialogs over the app: hide them and switch it off.
+    sh("settings put global hide_error_dialogs 1")
+    adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.apps.nexuslauncher", check=False)
     adb("logcat", "-c", check=False)
     # The device log, kept whatever happens: its tail is printed on failure.
     log = open(os.path.join(out, "logcat.txt"), "wb")
