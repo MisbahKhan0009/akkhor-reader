@@ -23,6 +23,8 @@ class MainActivity : ComponentActivity() {
         val coldStart = savedInstanceState == null
         splash.setOnExitAnimationListener { it.remove() }
         val app = application as AkkhorApplication
+        // O01 holds until Room is open and the settings are read.
+        splash.setKeepOnScreenCondition { !app.startup.isCompleted }
         setContent {
             AkkhorShell(
                 app = app,

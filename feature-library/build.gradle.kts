@@ -12,4 +12,6 @@ dependencies {
     implementation(project(":design"))
     implementation(project(":data"))
     implementation(project(":engine"))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.coroutines.android)
 }

@@ -148,6 +148,12 @@ def main():
         os.remove(lost)
     print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
     adb("install", "-r", apk)
+    # A small book for the first scan, and All files access granted the
+    # way the system page would (O03 then moves on by itself).
+    sh("mkdir -p /sdcard/Download")
+    # A text book's title is its first line (the engine's peek).
+    sh("printf 'akkhor-smoke\\nA short book in plain text for the smoke test.\\n' > /sdcard/Download/akkhor-smoke.txt")
+    sh(f"appops set {PKG} MANAGE_EXTERNAL_STORAGE allow")
     # The emulator's own launcher is slow on CI and raises "isn't
     # responding" dialogs over the app: hide them and switch it off.
     sh("settings put global hide_error_dialogs 1")
@@ -183,42 +189,52 @@ def main():
 
 
 def walk(s, engine_sha):
-    # Dark, English (the emulator's language), cold start.
+    # Dark, English (the emulator's language), cold start: onboarding.
     sh("cmd uimode night yes")
     sh(f"am start -W -n {PKG}/.MainActivity")
     s.shot("01-splash")
-    s.wait_for("Your books will show here.", "cold start to the Library")
-    time.sleep(1)
-    s.shot("02-library-dark")
+    s.wait_for("Continue", "cold start to the welcome screen (O02)")
+    s.expect("Welcome to Akkhor", "welcome title")
+    s.expect("বাংলা", "Bangla card")
+    s.shot("02-welcome")
+    s.tap("Continue", "continue")
+    # Access is already given, so the scan starts (O04) and finds the book.
+    s.wait_for("Open library", "scan finished, ready screen (O05)", seconds=60)
+    s.expect("1 book in 1 folder", "ready summary")
+    s.shot("03-ready")
+    s.tap("Open library", "open library")
+    s.wait_for("akkhor-smoke", "the book's card in the Library", seconds=30)
+    time.sleep(2)
+    s.shot("04-library-dark")
     s.expect("Library", "large title and tab")
-    s.expect("Your books will show here.", "library placeholder")
+    s.expect("TXT · New", "card label")
     s.expect("Search books and text", "search button label")
     s.alive("cold start")
 
     s.tap("Archive", "archive tab")
-    s.shot("03-archive-dark")
+    s.shot("05-archive-dark")
     s.tap("Notes", "notes tab")
     s.expect("Highlights and notes will show here.", "notes placeholder")
     # Back on another tab returns to the Library.
     sh("input keyevent KEYCODE_BACK")
     time.sleep(1.5)
-    s.expect("Your books will show here.", "back returns to the Library")
+    s.expect("akkhor-smoke", "back returns to the Library")
     s.alive("back")
 
     s.tap("Settings", "settings tab")
-    s.shot("04-settings-dark")
+    s.shot("06-settings-dark")
     s.expect(engine_sha[:7], "engine loaded, its version in Settings")
 
     s.tap("বাংলা", "Bangla")
     time.sleep(2)
-    s.shot("05-settings-bn")
+    s.shot("07-settings-bn")
     s.expect("সেটিংস", "Bangla interface")
     s.tap("লাইব্রেরি", "Bangla library tab")
-    s.shot("06-library-bn")
+    s.shot("08-library-bn")
     s.tap("সেটিংস", "Bangla settings tab")
     s.tap("हिन्दी", "Hindi")
     time.sleep(2)
-    s.shot("07-settings-hi")
+    s.shot("09-settings-hi")
     s.expect("सेटिंग्स", "Hindi interface")
     s.tap("English", "English")
     time.sleep(2)
@@ -231,11 +247,11 @@ def walk(s, engine_sha):
     sh("cmd uimode night no")
     time.sleep(4)
     sh(f"am start -W -n {PKG}/.MainActivity")
-    s.wait_for("Your books will show here.", "start in light mode")
+    s.wait_for("akkhor-smoke", "start in light mode, onboarding done")
     time.sleep(1)
-    s.shot("08-library-light")
+    s.shot("10-library-light")
     s.tap("Settings", "settings tab, light")
-    s.shot("09-settings-light")
+    s.shot("11-settings-light")
     s.alive("light")
 
     crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
@@ -260,12 +276,18 @@ def release(s, apk, engine_sha):
     print("\nRelease build")
     sh(f"am force-stop {PKG}")
     adb("install", "-r", apk)
+    # A small book for the first scan, and All files access granted the
+    # way the system page would (O03 then moves on by itself).
+    sh("mkdir -p /sdcard/Download")
+    # A text book's title is its first line (the engine's peek).
+    sh("printf 'akkhor-smoke\\nA short book in plain text for the smoke test.\\n' > /sdcard/Download/akkhor-smoke.txt")
+    sh(f"appops set {PKG} MANAGE_EXTERNAL_STORAGE allow")
     sh(f"am start -W -n {PKG}/.MainActivity")
     time.sleep(3)
-    s.shot("10-release-start")
+    s.shot("12-release-start")
     s.alive("release start")
     s.tap("Settings", "release settings tab")
-    s.shot("11-release-settings")
+    s.shot("13-release-settings")
     s.expect(engine_sha[:7], "release: engine loaded, its version in Settings")
     crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
     if PKG in crash:

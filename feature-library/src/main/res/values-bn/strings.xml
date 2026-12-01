@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_placeholder">আপনার বইগুলো এখানে দেখা যাবে।</string>
     <string name="archive_placeholder">পড়া শেষ বই আর পড়ার সময় এখানে দেখা যাবে।</string>
+    <string name="label_new">নতুন</string>
+    <string name="label_finished">শেষ</string>
+    <string name="shelf_all">সব</string>
+    <string name="shelf_edit">সম্পাদনা</string>
+    <plurals name="library_books">
+        <item quantity="one">%sটি বই</item>
+        <item quantity="other">%sটি বই</item>
+    </plurals>
+    <string name="sort_recent">সাম্প্রতিক</string>
+    <string name="sort_title">শিরোনাম</string>
+    <string name="sort_author">লেখক</string>
+    <string name="sort_added">যোগের তারিখ</string>
+    <string name="sort_progress">অগ্রগতি</string>
+    <string name="sort_label">সাজানো: %s</string>
+    <string name="continue_reading">পড়া চালিয়ে যান</string>
+    <string name="scanning_now">বই খোঁজা হচ্ছে</string>
+    <string name="empty_title">কোনো বই পাওয়া যায়নি</string>
+    <string name="empty_where_device">পুরো ফোনে খোঁজা হয়েছে, অ্যাপের ডেটা আর লুকানো ফোল্ডার বাদে।</string>
+    <string name="empty_where_folders">আপনার বেছে নেওয়া ফোল্ডারে খোঁজা হয়েছে।</string>
+    <string name="empty_formats">PDF, EPUB, MOBI, AZW3, FB2, CBZ বা TXT ফাইল বই হিসেবে গোনা হয়।</string>
+    <string name="scan_again">আবার খুঁজুন</string>
+    <string name="choose_folders">ফোল্ডার বেছে নিন</string>
+    <string name="open_file">একটি ফাইল খুলুন</string>
+    <string name="book_unsupported">সমর্থিত নয়</string>
+    <string name="book_protected">সুরক্ষিত</string>
+    <string name="card_description">%1$s, %2$s</string>
 </resources>

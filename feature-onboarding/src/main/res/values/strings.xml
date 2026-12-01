@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onb_welcome_title">Welcome to Akkhor</string>
+    <string name="onb_welcome_body">Pick the language for the app. Books keep their own.</string>
+    <string name="onb_continue">Continue</string>
+    <string name="onb_access_title">Find your books</string>
+    <string name="onb_access_body">Akkhor looks for PDF, EPUB, MOBI, AZW3, FB2, CBZ and TXT files on this phone. Nothing leaves the phone: the app has no internet access.</string>
+    <string name="onb_allow_all">Allow access to all files</string>
+    <string name="onb_allow_storage">Allow access to storage</string>
+    <string name="onb_choose_folders">Choose folders instead</string>
+    <string name="onb_access_denied">Access was not given. You can allow it, or choose folders.</string>
+    <string name="onb_scanning_title">Looking for books</string>
+    <plurals name="onb_books">
+        <item quantity="one">%s book</item>
+        <item quantity="other">%s books</item>
+    </plurals>
+    <plurals name="onb_folders">
+        <item quantity="one">%s folder</item>
+        <item quantity="other">%s folders</item>
+    </plurals>
+    <string name="onb_ready_title">Your library is ready</string>
+    <!-- "128 books in 12 folders" -->
+    <string name="onb_ready_summary">%1$s in %2$s</string>
+    <plurals name="onb_more_folders">
+        <item quantity="one">%s more folder</item>
+        <item quantity="other">%s more folders</item>
+    </plurals>
+    <string name="onb_open_library">Open library</string>
+</resources>

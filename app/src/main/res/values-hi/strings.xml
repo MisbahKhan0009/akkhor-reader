@@ -6,4 +6,6 @@
     <string name="tab_notes">नोट्स</string>
     <string name="tab_settings">सेटिंग्स</string>
     <string name="search_label">किताबें और पाठ खोजें</string>
+    <string name="previous_page">पिछला पेज</string>
+    <string name="next_page">अगला पेज</string>
 </resources>

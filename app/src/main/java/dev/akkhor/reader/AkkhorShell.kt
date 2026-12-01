@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,9 +43,13 @@ import dev.akkhor.reader.design.GlassBackdrop
 import dev.akkhor.reader.design.LocalReduceMotion
 import dev.akkhor.reader.design.TabBarRow
 import dev.akkhor.reader.design.TabItem
+import dev.akkhor.reader.data.settings.AppSettings
+import dev.akkhor.reader.data.settings.Settings
 import dev.akkhor.reader.library.ArchiveScreen
 import dev.akkhor.reader.library.LibraryScreen
 import dev.akkhor.reader.notes.NotesScreen
+import dev.akkhor.reader.onboarding.OnboardingFlow
+import dev.akkhor.reader.reader.ReaderScreen
 import dev.akkhor.reader.settings.SettingsScreen
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -60,9 +66,43 @@ fun AkkhorShell(
     showSplashMark: Boolean,
     onLanguage: (String) -> Unit,
 ) {
-    val language = AppLanguage.current(LocalContext.current)
+    val context = LocalContext.current
+    val language = AppLanguage.current(context)
     val engine by produceState<EngineStatus?>(null) { value = app.engine.await() }
+    val settingsStore = remember(context) { Settings(context) }
+    val startup by produceState<AppSettings?>(null) { value = app.startup.await() }
     AkTheme(indic = AppLanguage.isIndic(language)) {
+        val first = startup
+        if (first == null) {
+            Box(Modifier.fillMaxSize().background(SplashGround))
+            return@AkTheme
+        }
+        // Live, so finishing onboarding (or a later reset) shows at once.
+        val settings by remember(settingsStore) { settingsStore.flow }.collectAsState(initial = first)
+        val scope = rememberCoroutineScope()
+        if (!settings.onboardingDone) {
+            OnboardingFlow(
+                language = language,
+                languages = AppLanguage.supported,
+                onLanguage = onLanguage,
+                onDone = { scope.launch { settingsStore.setOnboardingDone(true) } },
+            )
+            var markShown by remember { mutableStateOf(showSplashMark) }
+            if (markShown) SplashExit(onDone = { markShown = false })
+            return@AkTheme
+        }
+        // A book opened from the Library; the reader comes in A3.
+        var openBook by rememberSaveable { mutableStateOf<Long?>(null) }
+        if (openBook != null) {
+            BackHandler { openBook = null }
+            ReaderScreen(
+                previousLabel = stringResource(R.string.previous_page),
+                nextLabel = stringResource(R.string.next_page),
+                onPrevious = {},
+                onNext = {},
+            )
+            return@AkTheme
+        }
         var tab by rememberSaveable { mutableIntStateOf(0) }
         BackHandler(enabled = tab != 0) { tab = 0 }
         val tabs = listOf(
@@ -96,7 +136,7 @@ fun AkkhorShell(
             ) {
                 Crossfade(targetState = tab, animationSpec = AkSprings.fade(), label = "tab") { t ->
                     when (t) {
-                        0 -> LibraryScreen(tabs[0].label, contentPadding)
+                        0 -> LibraryScreen(tabs[0].label, contentPadding, language, onOpenBook = { openBook = it.id })
                         1 -> ArchiveScreen(tabs[1].label, contentPadding)
                         2 -> NotesScreen(tabs[2].label, contentPadding)
                         else -> SettingsScreen(

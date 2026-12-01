@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_placeholder">आपकी किताबें यहाँ दिखेंगी।</string>
     <string name="archive_placeholder">पूरी पढ़ी किताबें और पढ़ने का समय यहाँ दिखेगा।</string>
+    <string name="label_new">नई</string>
+    <string name="label_finished">पूरी हुई</string>
+    <string name="shelf_all">सभी</string>
+    <string name="shelf_edit">संपादित करें</string>
+    <plurals name="library_books">
+        <item quantity="one">%s किताब</item>
+        <item quantity="other">%s किताबें</item>
+    </plurals>
+    <string name="sort_recent">हाल की</string>
+    <string name="sort_title">शीर्षक</string>
+    <string name="sort_author">लेखक</string>
+    <string name="sort_added">जोड़ने की तारीख</string>
+    <string name="sort_progress">प्रगति</string>
+    <string name="sort_label">क्रम: %s</string>
+    <string name="continue_reading">पढ़ना जारी रखें</string>
+    <string name="scanning_now">किताबें खोजी जा रही हैं</string>
+    <string name="empty_title">कोई किताब नहीं मिली</string>
+    <string name="empty_where_device">पूरे फ़ोन में खोजा गया, ऐप डेटा और छिपे फ़ोल्डरों को छोड़कर।</string>
+    <string name="empty_where_folders">आपके चुने फ़ोल्डरों में खोजा गया।</string>
+    <string name="empty_formats">PDF, EPUB, MOBI, AZW3, FB2, CBZ या TXT फ़ाइलें किताबें गिनी जाती हैं।</string>
+    <string name="scan_again">फिर से खोजें</string>
+    <string name="choose_folders">फ़ोल्डर चुनें</string>
+    <string name="open_file">एक फ़ाइल खोलें</string>
+    <string name="book_unsupported">समर्थित नहीं</string>
+    <string name="book_protected">सुरक्षित</string>
+    <string name="card_description">%1$s, %2$s</string>
 </resources>

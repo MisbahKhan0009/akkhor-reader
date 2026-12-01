@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onb_welcome_title">अक्षर में आपका स्वागत है</string>
+    <string name="onb_welcome_body">ऐप की भाषा चुनें। किताबें अपनी भाषा में ही रहेंगी।</string>
+    <string name="onb_continue">जारी रखें</string>
+    <string name="onb_access_title">अपनी किताबें खोजें</string>
+    <string name="onb_access_body">अक्षर इस फ़ोन पर PDF, EPUB, MOBI, AZW3, FB2, CBZ और TXT फ़ाइलें खोजता है। कुछ भी फ़ोन से बाहर नहीं जाता: ऐप के पास इंटरनेट नहीं है।</string>
+    <string name="onb_allow_all">सभी फ़ाइलों की अनुमति दें</string>
+    <string name="onb_allow_storage">स्टोरेज की अनुमति दें</string>
+    <string name="onb_choose_folders">इसके बजाय फ़ोल्डर चुनें</string>
+    <string name="onb_access_denied">अनुमति नहीं मिली। अनुमति दें, या फ़ोल्डर चुनें।</string>
+    <string name="onb_scanning_title">किताबें खोजी जा रही हैं</string>
+    <plurals name="onb_books">
+        <item quantity="one">%s किताब</item>
+        <item quantity="other">%s किताबें</item>
+    </plurals>
+    <plurals name="onb_folders">
+        <item quantity="one">%s फ़ोल्डर</item>
+        <item quantity="other">%s फ़ोल्डर</item>
+    </plurals>
+    <string name="onb_ready_title">आपकी लाइब्रेरी तैयार है</string>
+    <string name="onb_ready_summary">%2$s में %1$s</string>
+    <plurals name="onb_more_folders">
+        <item quantity="one">%s और फ़ोल्डर</item>
+        <item quantity="other">%s और फ़ोल्डर</item>
+    </plurals>
+    <string name="onb_open_library">लाइब्रेरी खोलें</string>
+</resources>

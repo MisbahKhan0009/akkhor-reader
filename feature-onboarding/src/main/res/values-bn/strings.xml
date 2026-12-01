@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onb_welcome_title">অক্ষরে স্বাগতম</string>
+    <string name="onb_welcome_body">অ্যাপের ভাষা বেছে নিন। বই নিজের ভাষাতেই থাকবে।</string>
+    <string name="onb_continue">চালিয়ে যান</string>
+    <string name="onb_access_title">আপনার বই খুঁজুন</string>
+    <string name="onb_access_body">অক্ষর এই ফোনে PDF, EPUB, MOBI, AZW3, FB2, CBZ আর TXT ফাইল খোঁজে। কিছুই ফোনের বাইরে যায় না: অ্যাপটির ইন্টারনেট নেই।</string>
+    <string name="onb_allow_all">সব ফাইলে অনুমতি দিন</string>
+    <string name="onb_allow_storage">স্টোরেজে অনুমতি দিন</string>
+    <string name="onb_choose_folders">বরং ফোল্ডার বেছে নিন</string>
+    <string name="onb_access_denied">অনুমতি দেওয়া হয়নি। অনুমতি দিন, অথবা ফোল্ডার বেছে নিন।</string>
+    <string name="onb_scanning_title">বই খোঁজা হচ্ছে</string>
+    <plurals name="onb_books">
+        <item quantity="one">%sটি বই</item>
+        <item quantity="other">%sটি বই</item>
+    </plurals>
+    <plurals name="onb_folders">
+        <item quantity="one">%sটি ফোল্ডার</item>
+        <item quantity="other">%sটি ফোল্ডার</item>
+    </plurals>
+    <string name="onb_ready_title">আপনার লাইব্রেরি তৈরি</string>
+    <string name="onb_ready_summary">%2$s জুড়ে %1$s</string>
+    <plurals name="onb_more_folders">
+        <item quantity="one">আরও %sটি ফোল্ডার</item>
+        <item quantity="other">আরও %sটি ফোল্ডার</item>
+    </plurals>
+    <string name="onb_open_library">লাইব্রেরি খুলুন</string>
+</resources>

@@ -1,5 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_placeholder">Your books will show here.</string>
     <string name="archive_placeholder">Finished books and reading time will show here.</string>
+    <string name="label_new">New</string>
+    <string name="label_finished">Finished</string>
+    <string name="shelf_all">All</string>
+    <string name="shelf_edit">Edit</string>
+    <plurals name="library_books">
+        <item quantity="one">%s book</item>
+        <item quantity="other">%s books</item>
+    </plurals>
+    <string name="sort_recent">Recent</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_author">Author</string>
+    <string name="sort_added">Added</string>
+    <string name="sort_progress">Progress</string>
+    <string name="sort_label">Sort: %s</string>
+    <string name="continue_reading">Continue reading</string>
+    <string name="scanning_now">Looking for books</string>
+    <string name="empty_title">No books found</string>
+    <string name="empty_where_device">Searched the whole phone, except app data and hidden folders.</string>
+    <string name="empty_where_folders">Searched the folders you chose.</string>
+    <string name="empty_formats">Books count when they are PDF, EPUB, MOBI, AZW3, FB2, CBZ or TXT files.</string>
+    <string name="scan_again">Scan again</string>
+    <string name="choose_folders">Choose folders</string>
+    <string name="open_file">Open a file</string>
+    <string name="book_unsupported">Not supported</string>
+    <string name="book_protected">Protected</string>
+    <!-- TalkBack: "The Odyssey, Homer, 12%" -->
+    <string name="card_description">%1$s, %2$s</string>
 </resources>

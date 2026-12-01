@@ -6,4 +6,6 @@
     <string name="tab_notes">নোট</string>
     <string name="tab_settings">সেটিংস</string>
     <string name="search_label">বই আর লেখা খুঁজুন</string>
+    <string name="previous_page">আগের পাতা</string>
+    <string name="next_page">পরের পাতা</string>
 </resources>
