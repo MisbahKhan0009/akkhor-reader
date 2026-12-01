@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -198,5 +200,91 @@ internal fun BoxScope.BookDetails(book: BookEntity, language: String, onClose: (
             }
         }
         AkButton(stringResource(R.string.close), onClose, Modifier.fillMaxWidth(), primary = false)
+    }
+}
+
+/**
+ * Sends the book's file to another app (X01, X03): a content URI as it
+ * is, a file through this app's FileProvider. False when no app takes it.
+ */
+internal fun openElsewhere(context: android.content.Context, book: BookEntity): Boolean {
+    val uri = if (book.path.startsWith("content:")) {
+        android.net.Uri.parse(book.path)
+    } else {
+        runCatching {
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", java.io.File(book.path))
+        }.getOrNull() ?: return false
+    }
+    val ext = book.name.substringAfterLast('.', "").lowercase()
+    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+        .setDataAndType(uri, mime)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching {
+        context.startActivity(android.content.Intent.createChooser(intent, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+}
+
+/**
+ * X01 (copy-protected) and X03 (not supported yet): grows over the
+ * Library from the tapped card. Title and author come from peek. Open in
+ * another app, Keep in library (or close), Remove from library.
+ */
+@Composable
+internal fun BoxScope.BlockedBookSheet(
+    book: BookEntity,
+    language: String,
+    onClose: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val c = AkTheme.colors
+    val context = LocalContext.current
+    val scrimInteraction = remember { MutableInteractionSource() }
+    var failed by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(c.scrim)
+            .clickable(scrimInteraction, indication = null, onClick = onClose),
+    )
+    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.glassSolid, shape)
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val heading = stringResource(if (book.isProtected) R.string.x01_title else R.string.x03_title)
+        AkText(heading, AkTheme.type.title3, Modifier.semantics { heading() })
+        AkText(book.displayTitle, AkTheme.type.headline, maxLines = 3)
+        book.authorList.firstOrNull()?.let { AkText(it, AkTheme.type.subhead, color = c.t2, maxLines = 2) }
+        AkText(
+            LibraryLogic.digits(
+                "${book.format.uppercase()} · ${Formatter.formatShortFileSize(context, book.size)} · ${book.folder}",
+                language,
+            ),
+            AkTheme.type.footnote,
+            color = c.t2,
+            maxLines = 2,
+        )
+        AkText(
+            if (book.isProtected) {
+                stringResource(R.string.x01_body, book.displayTitle)
+            } else {
+                stringResource(R.string.x03_body, book.name.substringAfterLast('.', book.format).uppercase())
+            },
+            AkTheme.type.body,
+            color = c.t1,
+        )
+        if (failed) AkText(stringResource(R.string.no_other_app), AkTheme.type.subhead, color = c.red)
+        AkButton(stringResource(R.string.open_other_app), { failed = !openElsewhere(context, book) }, Modifier.fillMaxWidth())
+        AkButton(stringResource(R.string.keep_in_library), onClose, Modifier.fillMaxWidth(), primary = false)
+        AkButton(stringResource(R.string.menu_remove), onRemove, Modifier.fillMaxWidth(), primary = false)
+        AkText(stringResource(R.string.remove_note), AkTheme.type.footnote, color = c.t2)
     }
 }

@@ -65,4 +65,12 @@
     <string name="shelf_delete">%s তাক মুছুন</string>
     <string name="toast_shelf_deleted">তাক মোছা হয়েছে। বইগুলো থাকবে।</string>
     <string name="shelf_add">যোগ করুন</string>
+    <string name="x01_title">বইটি কপি-সুরক্ষিত</string>
+    <string name="x01_body">%s DRM দিয়ে বিক্রি হয়েছে, এমন এক তালা যা শুধু দোকানের নিজের অ্যাপকে বইটি খুলতে দেয়। অক্ষর কখনো এই তালা খোলে না, তাই বইটি দেখাতে পারে না।</string>
+    <string name="x03_title">এখনো সমর্থিত নয়</string>
+    <string name="x03_body">অক্ষর এখনো %s বই খুলতে পারে না। এখানে রেখে দিন, পরের কোনো আপডেট পড়তে পারলেই খুলবে।</string>
+    <string name="open_other_app">অন্য অ্যাপে খুলুন</string>
+    <string name="keep_in_library">লাইব্রেরিতে রাখুন</string>
+    <string name="remove_note">সরালে শুধু অক্ষরে লুকানো হয়। ফাইলটি ফোনেই থাকে।</string>
+    <string name="no_other_app">এই ফোনে কোনো অ্যাপ ফাইলটি খোলে না।</string>
 </resources>

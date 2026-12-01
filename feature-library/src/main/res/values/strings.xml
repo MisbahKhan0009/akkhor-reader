@@ -66,4 +66,12 @@
     <string name="shelf_delete">Delete shelf %s</string>
     <string name="toast_shelf_deleted">Shelf deleted. Its books stay.</string>
     <string name="shelf_add">Add</string>
+    <string name="x01_title">This book is copy-protected</string>
+    <string name="x01_body">%s was sold with DRM, a lock that lets only the store\'s own app open it. Akkhor never removes these locks, so it can\'t show this book.</string>
+    <string name="x03_title">Not supported yet</string>
+    <string name="x03_body">Akkhor can\'t open %s books yet. Keep it here and it opens as soon as a later update reads it.</string>
+    <string name="open_other_app">Open in another app</string>
+    <string name="keep_in_library">Keep in library</string>
+    <string name="remove_note">Removing only hides it in Akkhor. The file stays on your phone.</string>
+    <string name="no_other_app">No app on this phone opens this file.</string>
 </resources>

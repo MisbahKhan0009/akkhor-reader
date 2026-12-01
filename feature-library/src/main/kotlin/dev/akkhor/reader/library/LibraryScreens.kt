@@ -126,6 +126,7 @@ fun LibraryScreen(
     var menuFor by remember { mutableStateOf<BookEntity?>(null) }
     var sortOpen by remember { mutableStateOf(false) }
     var shelfFor by remember { mutableStateOf<BookEntity?>(null) }
+    var blockedFor by remember { mutableStateOf<BookEntity?>(null) }
     var shelvesOpen by remember { mutableStateOf(false) }
     val shelvesText = stringResource(R.string.toast_shelves)
     val shelfDeletedText = stringResource(R.string.toast_shelf_deleted)
@@ -240,7 +241,8 @@ fun LibraryScreen(
                 Box {
                     BookCard(book, words, language, onLongPress = { menuFor = book }) {
                         if (searching) query?.let { rememberSearch(context, it) }
-                        onOpenBook(book)
+                        // Protected (X01) and unsupported (X03) books open their sheet instead.
+                        if (!book.supported || book.isProtected) { blockedFor = book } else { onOpenBook(book) }
                     }
                     if (menuFor?.id == book.id) {
                         BookMenu(book, onDismiss = { menuFor = null }) { action ->
@@ -301,6 +303,15 @@ fun LibraryScreen(
             }
         }
         detailsFor?.let { d -> BookDetails(d, language) { detailsFor = null } }
+        blockedFor?.let { b ->
+            BlockedBookSheet(b, language, onClose = { blockedFor = null }, onRemove = {
+                blockedFor = null
+                scope.launch {
+                    db.books().setRemoved(listOf(b.id), true)
+                    toast = UndoToast(removedText, { db.books().setRemoved(listOf(b.id), false) })
+                }
+            })
+        }
         shelfFor?.let { b ->
             AddToShelfPanel(
                 shelves = shelves,

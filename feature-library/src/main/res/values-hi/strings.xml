@@ -65,4 +65,12 @@
     <string name="shelf_delete">%s शेल्फ़ हटाएँ</string>
     <string name="toast_shelf_deleted">शेल्फ़ हटाई गई। किताबें रहेंगी।</string>
     <string name="shelf_add">जोड़ें</string>
+    <string name="x01_title">यह किताब कॉपी-सुरक्षित है</string>
+    <string name="x01_body">%s DRM के साथ बेची गई थी, एक ताला जो सिर्फ़ स्टोर के अपने ऐप को इसे खोलने देता है। अक्षर ये ताले कभी नहीं हटाता, इसलिए यह किताब नहीं दिखा सकता।</string>
+    <string name="x03_title">अभी समर्थित नहीं</string>
+    <string name="x03_body">अक्षर अभी %s किताबें नहीं खोल सकता। इसे यहीं रखें, आगे के किसी अपडेट में पढ़ने लायक होते ही यह खुलेगी।</string>
+    <string name="open_other_app">दूसरे ऐप में खोलें</string>
+    <string name="keep_in_library">लाइब्रेरी में रखें</string>
+    <string name="remove_note">हटाने से यह सिर्फ़ अक्षर में छिपती है। फ़ाइल फ़ोन पर रहती है।</string>
+    <string name="no_other_app">इस फ़ोन पर कोई ऐप यह फ़ाइल नहीं खोलता।</string>
 </resources>

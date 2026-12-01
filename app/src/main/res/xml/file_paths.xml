@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Book files shared with other apps (X01, X03 Open in another app; A5
+     sharing): the phone's storage and memory cards, read only. -->
+<paths>
+    <external-path name="storage" path="." />
+    <root-path name="cards" path="/storage" />
+</paths>
