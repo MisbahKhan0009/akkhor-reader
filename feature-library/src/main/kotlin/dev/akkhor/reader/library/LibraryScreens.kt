@@ -422,7 +422,7 @@ private fun tintOf(book: BookEntity): Color =
  */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun BookCard(
+internal fun BookCard(
     book: BookEntity,
     words: LibraryLogic.LabelWords,
     language: String,
@@ -614,7 +614,7 @@ private fun Color.compositeOverBlack(): Color = Color(red * alpha, green * alpha
  * Scan again, Choose folders, and Open a file from Files.
  */
 @Composable
-private fun LibraryEmpty(
+internal fun LibraryEmpty(
     title: String,
     contentPadding: PaddingValues,
     settings: AppSettings,
