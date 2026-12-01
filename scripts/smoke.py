@@ -7,10 +7,14 @@ engine did not load (its version must show in Settings) or the app
 crashed. Screens are found through the accessibility tree (uiautomator),
 so the test also checks that TalkBack sees the labels.
 
-Usage: smoke.py APK OUT_DIR ENGINE_SHA
-Screenshots go to OUT_DIR as PNG files. When the emulator itself goes
-away mid-test (it does on CI, the app is not involved), OUT_DIR gets an
-EMULATOR_LOST file so the workflow can try once more on a fresh one.
+Usage: smoke.py APK OUT_DIR ENGINE_SHA [RELEASE_APK]
+Screenshots go to OUT_DIR as PNG files. With RELEASE_APK, the release
+build (R8, shrunk resources) is installed afterwards and must start and
+show the engine's version: a stripped `Native` would hide there.
+When the emulator was already gone at the first failed check (it dies
+on CI, the app is not involved), OUT_DIR gets an EMULATOR_LOST file so
+the workflow can try once more on a fresh one. A check that failed while
+the emulator was still there is an app failure and is never retried.
 """
 import os
 import re
@@ -37,7 +41,15 @@ class Smoke:
     def __init__(self, out):
         self.out = out
         self.failures = []
+        # Whether the emulator was there at the first failed check.
+        self.device_at_first_failure = None
         os.makedirs(out, exist_ok=True)
+
+    def fail(self, message):
+        if self.device_at_first_failure is None:
+            self.device_at_first_failure = device_present()
+        self.failures.append(message)
+        print(f"FAIL {message}")
 
     def shot(self, name):
         with open(os.path.join(self.out, f"{name}.png"), "wb") as f:
@@ -93,8 +105,7 @@ class Smoke:
     def expect(self, label, what):
         box = self.find(label)
         if box is None:
-            self.failures.append(f"{what}: '{label}' not on screen")
-            print(f"FAIL {what}: '{label}' not on screen")
+            self.fail(f"{what}: '{label}' not on screen")
         else:
             print(f"ok   {what}: '{label}'")
         return box
@@ -114,15 +125,13 @@ class Smoke:
                 print(f"ok   {what}: '{label}'")
                 return True
             time.sleep(1)
-        self.failures.append(f"{what}: '{label}' not on screen after {seconds} s")
-        print(f"FAIL {what}: '{label}' not on screen after {seconds} s")
+        self.fail(f"{what}: '{label}' not on screen after {seconds} s")
         return False
 
     def alive(self, what):
         pid = adb("shell", "pidof", PKG, check=False).decode().strip()
         if not pid:
-            self.failures.append(f"{what}: the app is not running")
-            print(f"FAIL {what}: the app is not running")
+            self.fail(f"{what}: the app is not running")
 
 
 def device_present():
@@ -132,6 +141,7 @@ def device_present():
 
 def main():
     apk, out, engine_sha = sys.argv[1], sys.argv[2], sys.argv[3]
+    release_apk = sys.argv[4] if len(sys.argv) > 4 else None
     s = Smoke(out)
     lost = os.path.join(out, "EMULATOR_LOST")
     if os.path.exists(lost):
@@ -148,16 +158,19 @@ def main():
     logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=log, stderr=subprocess.STDOUT)
     try:
         status = walk(s, engine_sha)
+        if status == 0 and release_apk:
+            status = release(s, release_apk, engine_sha)
     except Exception as e:  # noqa: BLE001 (report, then fail)
-        s.failures.append(f"stopped: {e}")
-        print(f"FAIL stopped: {e}")
+        s.fail(f"stopped: {e}")
         status = 1
     finally:
         logcat.terminate()
         log.close()
-    if status and not device_present():
-        print("\nThe emulator went away during the test (not an app crash).")
+    if status and s.device_at_first_failure is False:
+        print("\nThe emulator was gone at the first failed check (not an app failure).")
         open(lost, "w").close()
+    elif status and not device_present():
+        print("\nThe emulator went away after a check had failed: an app failure, not retried.")
     if status:
         with open(os.path.join(out, "logcat.txt"), encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
@@ -239,6 +252,29 @@ def walk(s, engine_sha):
         print("\nSmoke test failed:\n- " + "\n- ".join(s.failures))
         return 1
     print("\nSmoke test passed.")
+    return 0
+
+
+def release(s, apk, engine_sha):
+    """The release build starts, and its engine loads (version in Settings)."""
+    print("\nRelease build")
+    sh(f"am force-stop {PKG}")
+    adb("install", "-r", apk)
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(3)
+    s.shot("10-release-start")
+    s.alive("release start")
+    s.tap("Settings", "release settings tab")
+    s.shot("11-release-settings")
+    s.expect(engine_sha[:7], "release: engine loaded, its version in Settings")
+    crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
+    if PKG in crash:
+        s.fail("release: the crash log names the app")
+        print(crash[-4000:])
+    if s.failures:
+        print("\nSmoke test failed:\n- " + "\n- ".join(s.failures))
+        return 1
+    print("\nRelease build passed.")
     return 0
 
 

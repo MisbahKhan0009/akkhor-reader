@@ -141,10 +141,12 @@ jobs:
       - name: Unit tests, debug and release APKs
         run: gradle --continue testDebugUnitTest assembleDebug assembleRelease
 
-      - name: No Material in the release dependency graph
+      # Both graphs: a library's debugImplementation reaches the debug APK.
+      - name: No Material in the debug and release dependency graphs
         run: |
-          gradle -q :app:dependencies --configuration releaseRuntimeClasspath > deps.txt
-          python3 -I scripts/guard.py deps deps.txt
+          gradle -q :app:dependencies --configuration releaseRuntimeClasspath > deps-release.txt
+          gradle -q :app:dependencies --configuration debugRuntimeClasspath > deps-debug.txt
+          python3 -I scripts/guard.py deps deps-release.txt deps-debug.txt
 
       - name: No INTERNET permission
         run: |
@@ -174,7 +176,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-apk
-          path: app/build/outputs/apk/debug/app-x86_64-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-x86_64-debug.apk
+            app/build/outputs/apk/release/app-x86_64-release.apk
           retention-days: 1
           if-no-files-found: error
 
@@ -209,33 +213,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Emulator cache
-        id: avd
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-34-x86_64-google_apis-pixel_6-v1
-
-      - name: Emulator snapshot
-        if: steps.avd.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          ram-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Emulator snapshot saved."
-
-      # Android 14 on a Pixel 6 profile. The splash, the tabs, back, the
-      # engine version in Settings, Bangla, Hindi, dark and light
-      # (scripts/smoke.py). The CI emulator sometimes dies during a display
-      # change; then, and only then, the test runs once more on a fresh one.
+      # Android 14 on a Pixel 6 profile, cold booted each time (no saved
+      # snapshot: a restored one was the likeliest cause of the emulator
+      # dying early). The splash, the tabs, back, the engine version in
+      # Settings, Bangla, Hindi, dark and light, then the release build
+      # (scripts/smoke.py). When the emulator was gone at the first failed
+      # check, and only then, the test runs once more on a fresh one.
       - name: Smoke test
         id: smoke
         continue-on-error: true
@@ -245,11 +228,13 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          ram-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          cores: 4
+          ram-size: 6144M
+          heap-size: 512M
+          emulator-boot-timeout: 900
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: python3 -I scripts/smoke.py smoke-apk/app-x86_64-debug.apk screens "$(cat engine.lock)"
+          script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
       - name: Smoke test again (the emulator went away)
         id: retry
@@ -261,11 +246,13 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          ram-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          cores: 4
+          ram-size: 6144M
+          heap-size: 512M
+          emulator-boot-timeout: 900
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: python3 -I scripts/smoke.py smoke-apk/app-x86_64-debug.apk screens "$(cat engine.lock)"
+          script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
       - name: Smoke result
         run: |

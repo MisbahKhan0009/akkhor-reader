@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -96,7 +97,9 @@ fun AkText(
 /** The large title of a top-level screen (L01: 20 dp in, 8 dp under the status bar, 52 dp row). */
 @Composable
 fun LargeTitle(text: String, modifier: Modifier = Modifier) {
-    Box(modifier.height(52.dp).padding(start = 20.dp, end = 16.dp), contentAlignment = Alignment.CenterStart) {
+    // At least the board's 52 dp, taller when the font scale grows (X08),
+    // so Bangla and Hindi matras are never cut.
+    Box(modifier.heightIn(min = 52.dp).padding(start = 20.dp, end = 16.dp), contentAlignment = Alignment.CenterStart) {
         AkText(text, AkTheme.type.largeTitle, Modifier.semantics { heading() }, maxLines = 1)
     }
 }

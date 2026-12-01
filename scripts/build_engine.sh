@@ -28,7 +28,7 @@ export GITHUB_SHA
 
 # Every format the engine has (its default features), API 26 like the app.
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 26 -o "$out" \
-  build --release -p akkhor-android
+  build --release --locked -p akkhor-android
 
 for abi in arm64-v8a armeabi-v7a x86_64; do
   test -s "$out/$abi/libakkhor.so" || { echo "missing $abi/libakkhor.so" >&2; exit 1; }

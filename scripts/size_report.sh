@@ -21,3 +21,9 @@ if [ -f "$so" ]; then
 fi
 echo
 echo "Target: the arm64 release APK under 12 MB (docs/PLAN.md, section 6)."
+arm64=app/build/outputs/apk/release/app-arm64-v8a-release.apk
+if [ -f "$arm64" ] && [ "$(stat -c %s "$arm64")" -gt $((12 * 1048576)) ]; then
+  echo
+  echo "**The arm64 release APK is over 12 MB.**"
+  exit 1
+fi

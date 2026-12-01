@@ -23,8 +23,12 @@ MATERIAL = re.compile(
     r"|com\.google\.android\.material\b"
 )
 INTERNET = re.compile(r"android\.permission\.INTERNET\b")
-SOURCE_SUFFIXES = (".kt", ".kts", ".java", ".toml", ".xml", ".pro")
-SKIP_DIRS = {".git", ".gradle", "build", "boards", "jniLibs", ".idea"}
+SOURCE_SUFFIXES = (".kt", ".kts", ".java", ".toml", ".xml", ".pro", ".gradle")
+# Skipped anywhere.
+SKIP_ALWAYS = {".git", ".gradle", ".idea"}
+# Build outputs: skipped only next to a build file (a module's own
+# build/ and jniLibs/), so a package named `build` is still scanned.
+SKIP_OUTPUTS = {"build", "jniLibs"}
 
 
 def scan(paths_and_texts, pattern, what):
@@ -38,7 +42,14 @@ def scan(paths_and_texts, pattern, what):
 
 def source_files(root):
     for d, dirs, files in os.walk(root):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        module = os.path.isfile(os.path.join(d, "build.gradle.kts")) or os.path.isfile(os.path.join(d, "build.gradle"))
+        dirs[:] = [
+            x for x in dirs
+            if x not in SKIP_ALWAYS
+            and not (module and x in SKIP_OUTPUTS)
+            and not (x == "boards" and os.path.basename(d) == "design")
+            and not (x == "jniLibs" and os.path.basename(d) == "main")
+        ]
         for f in files:
             if f.endswith(SOURCE_SUFFIXES):
                 p = os.path.join(d, f)
@@ -57,10 +68,16 @@ def check_sources(root):
 
 
 def check_deps(files):
-    return scan(read(files), MATERIAL, "Material artifact in the dependency graph")
+    if not files:
+        return ["deps: no dependency file given"]
+    texts = list(read(files))
+    empty = [f"{p}: no dependency lines (an empty graph proves nothing)" for p, t in texts if "---" not in t]
+    return empty + scan(texts, MATERIAL, "Material artifact in the dependency graph")
 
 
 def check_permissions(files):
+    if not files:
+        return ["permissions: no file given"]
     return scan(read(files), INTERNET, "the app must not have INTERNET")
 
 
@@ -88,6 +105,13 @@ def self_test():
                                  'implementation("com.google.android.material:material:1.13.0")\n')), True),
             ("deps", check_deps,
              [put("deps-clean.txt", "+--- androidx.compose.foundation:foundation -> 1.13.0\n")], False),
+            ("empty deps", check_deps, [put("deps-empty.txt", "")], True),
+            ("no deps", check_deps, [], True),
+            ("groovy", check_sources,
+             os.path.dirname(put("groovy/build.gradle",
+                                 "implementation 'androidx.compose.material3:material3:1.5.0'\n")), True),
+            ("package named build", check_sources,
+             os.path.dirname(os.path.dirname(put("pkg/build/C.kt", "import androidx.compose.material.Text\n"))), True),
             ("deps", check_deps,
              [put("deps-bad.txt", "|    +--- androidx.compose.material3:material3:1.5.0\n")], True),
             ("permissions", check_permissions,
