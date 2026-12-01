@@ -74,4 +74,7 @@
     <string name="keep_in_library">Keep in library</string>
     <string name="remove_note">Removing only hides it in Akkhor. The file stays on your phone.</string>
     <string name="no_other_app">No app on this phone opens this file.</string>
+    <string name="section_layout">Layout</string>
+    <string name="layout_grid">Covers</string>
+    <string name="layout_list">List</string>
 </resources>

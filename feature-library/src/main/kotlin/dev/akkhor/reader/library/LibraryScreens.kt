@@ -68,6 +68,7 @@ import dev.akkhor.reader.data.scan.ChosenFolders
 import dev.akkhor.reader.data.scan.ScanState
 import dev.akkhor.reader.data.scan.Scans
 import dev.akkhor.reader.data.settings.AppSettings
+import dev.akkhor.reader.data.settings.LibraryLayout
 import dev.akkhor.reader.data.settings.ScanScope
 import dev.akkhor.reader.data.settings.Settings
 import dev.akkhor.reader.data.settings.SortOrder
@@ -76,6 +77,7 @@ import dev.akkhor.reader.design.AkChip
 import dev.akkhor.reader.design.AkText
 import dev.akkhor.reader.design.AkSprings
 import dev.akkhor.reader.design.AkTheme
+import dev.akkhor.reader.design.glass
 import dev.akkhor.reader.design.BodyText
 import dev.akkhor.reader.design.TopLevelScreen
 import dev.akkhor.reader.design.pressScale
@@ -143,11 +145,13 @@ fun LibraryScreen(
     val unreadText = stringResource(R.string.toast_unread)
 
     val gridState = rememberLazyGridState()
+    val list = settings.layout == LibraryLayout.LIST
     val scrolled by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
 
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 150.dp),
+            // L13 is one column of 84 dp rows; L01 is cards.
+            columns = if (list) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 150.dp),
             modifier = Modifier.fillMaxSize(),
             state = gridState,
             contentPadding = PaddingValues(
@@ -156,7 +160,7 @@ fun LibraryScreen(
                 bottom = contentPadding.calculateBottomPadding(),
             ),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (list) 0.dp else 16.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
                 // The large title, 20 dp from the screen edge like every top-level screen.
@@ -232,6 +236,8 @@ fun LibraryScreen(
                                 onSort = { scope.launch { settingsStore.setSort(it) } },
                                 onFilter = { scope.launch { settingsStore.setFilter(it) } },
                                 onDismiss = { sortOpen = false },
+                                layout = settings.layout,
+                                onLayout = { scope.launch { settingsStore.setLayout(it) } },
                             )
                         }
                     }
@@ -239,10 +245,15 @@ fun LibraryScreen(
             }
             items(shown, key = { it.id }) { book ->
                 Box {
-                    BookCard(book, words, language, onLongPress = { menuFor = book }) {
+                    val open: () -> Unit = {
                         if (searching) query?.let { rememberSearch(context, it) }
                         // Protected (X01) and unsupported (X03) books open their sheet instead.
                         if (!book.supported || book.isProtected) { blockedFor = book } else { onOpenBook(book) }
+                    }
+                    if (list) {
+                        BookRow(book, words, language, first = book.id == shown.first().id, last = book.id == shown.last().id, onLongPress = { menuFor = book }, onOpen = open)
+                    } else {
+                        BookCard(book, words, language, onLongPress = { menuFor = book }, onOpen = open)
                     }
                     if (menuFor?.id == book.id) {
                         BookMenu(book, onDismiss = { menuFor = null }) { action ->
@@ -485,6 +496,72 @@ private fun BoxScope.Melt(tint: Color, title: String?, author: String?, label: S
             color = Color.White.copy(alpha = 0.86f),
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * One row of the list layout (L13): 84 dp, the cover as a thumbnail, the
+ * title, author and the same one label; the rows together form one
+ * glass group with rounded ends.
+ */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun BookRow(
+    book: BookEntity,
+    words: LibraryLogic.LabelWords,
+    language: String,
+    first: Boolean,
+    last: Boolean,
+    onLongPress: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val cover by rememberCover(book.coverFile)
+    val label = when {
+        !book.supported -> stringResource(R.string.book_unsupported)
+        book.isProtected -> stringResource(R.string.book_protected)
+        else -> LibraryLogic.label(book, words, language)
+    }
+    val author = book.authorList.firstOrNull()
+    val description = stringResource(R.string.card_description, listOfNotNull(book.displayTitle, author).joinToString(", "), label)
+    val shape = RoundedCornerShape(
+        topStart = if (first) 22.dp else 0.dp,
+        topEnd = if (first) 22.dp else 0.dp,
+        bottomStart = if (last) 22.dp else 0.dp,
+        bottomEnd = if (last) 22.dp else 0.dp,
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 84.dp)
+            .glass(shape, floating = false)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onLongClick = onLongPress,
+                onClick = onOpen,
+            )
+            .clearAndSetSemantics { contentDescription = description }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .width(44.dp)
+                .height(66.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(tintOf(book)),
+        ) {
+            val image = cover
+            if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Column(Modifier.weight(1f)) {
+            AkText(book.displayTitle, AkTheme.type.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2)
+            author?.let { AkText(it, AkTheme.type.footnote, color = AkTheme.colors.t2, maxLines = 1) }
+        }
+        AkText(label, AkTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = AkTheme.colors.t2, maxLines = 1)
     }
 }
 

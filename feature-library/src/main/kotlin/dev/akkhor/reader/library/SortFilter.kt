@@ -33,6 +33,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.akkhor.reader.data.db.BookStatus
 import dev.akkhor.reader.data.library.LibraryLogic
 import dev.akkhor.reader.data.settings.LibraryFilter
+import dev.akkhor.reader.data.settings.LibraryLayout
 import dev.akkhor.reader.data.settings.SortOrder
 import dev.akkhor.reader.design.AkButton
 import dev.akkhor.reader.design.AkChip
@@ -67,6 +68,8 @@ internal fun SortFilterPanel(
     onSort: (SortOrder) -> Unit,
     onFilter: (LibraryFilter) -> Unit,
     onDismiss: () -> Unit,
+    layout: LibraryLayout = LibraryLayout.GRID,
+    onLayout: (LibraryLayout) -> Unit = {},
 ) {
     val c = AkTheme.colors
     val reduceMotion = LocalReduceMotion.current
@@ -92,6 +95,11 @@ internal fun SortFilterPanel(
                     .semantics { paneTitle = title },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Header(stringResource(R.string.section_layout))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AkChip(stringResource(R.string.layout_grid), layout == LibraryLayout.GRID, { onLayout(LibraryLayout.GRID) })
+                    AkChip(stringResource(R.string.layout_list), layout == LibraryLayout.LIST, { onLayout(LibraryLayout.LIST) })
+                }
                 Header(stringResource(R.string.section_sort))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SortOrder.entries.forEach { s -> AkChip(sortName(s), s == sort, { onSort(s) }) }

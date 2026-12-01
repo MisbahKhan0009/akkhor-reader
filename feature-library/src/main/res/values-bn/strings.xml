@@ -73,4 +73,7 @@
     <string name="keep_in_library">লাইব্রেরিতে রাখুন</string>
     <string name="remove_note">সরালে শুধু অক্ষরে লুকানো হয়। ফাইলটি ফোনেই থাকে।</string>
     <string name="no_other_app">এই ফোনে কোনো অ্যাপ ফাইলটি খোলে না।</string>
+    <string name="section_layout">বিন্যাস</string>
+    <string name="layout_grid">প্রচ্ছদ</string>
+    <string name="layout_list">তালিকা</string>
 </resources>
