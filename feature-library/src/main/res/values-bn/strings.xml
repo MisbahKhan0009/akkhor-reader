@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_placeholder">আপনার বইগুলো এখানে দেখা যাবে।</string>
+    <string name="archive_placeholder">পড়া শেষ বই আর পড়ার সময় এখানে দেখা যাবে।</string>
+</resources>

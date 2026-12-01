@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_language">অ্যাপের ভাষা</string>
+    <string name="settings_language_note">নতুন ভাষা এখনই চালু হবে। আপনার বই, নোট আর সেটিংস যেমন আছে তেমনই থাকবে।</string>
+    <string name="settings_about">সম্পর্কে</string>
+    <string name="about_engine">ইঞ্জিন</string>
+    <string name="about_engine_unavailable">পাওয়া যায়নি</string>
+</resources>

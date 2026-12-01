@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bangla. Words from boards X09 and T02; a native reader checks them before release. -->
+<resources>
+    <string name="tab_library">লাইব্রেরি</string>
+    <string name="tab_archive">আর্কাইভ</string>
+    <string name="tab_notes">নোট</string>
+    <string name="tab_settings">সেটিংস</string>
+    <string name="search_label">বই আর লেখা খুঁজুন</string>
+</resources>

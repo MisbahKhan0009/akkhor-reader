@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_language">ऐप की भाषा</string>
+    <string name="settings_language_note">नई भाषा तुरंत लागू होगी। आपकी किताबें, नोट्स और सेटिंग्स जैसी हैं वैसी ही रहेंगी।</string>
+    <string name="settings_about">जानकारी</string>
+    <string name="about_engine">इंजन</string>
+    <string name="about_engine_unavailable">उपलब्ध नहीं</string>
+</resources>

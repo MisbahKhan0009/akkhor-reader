@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hindi. Words from boards X09 and T02; a native reader checks them before release. -->
+<resources>
+    <string name="tab_library">लाइब्रेरी</string>
+    <string name="tab_archive">संग्रह</string>
+    <string name="tab_notes">नोट्स</string>
+    <string name="tab_settings">सेटिंग्स</string>
+    <string name="search_label">किताबें और पाठ खोजें</string>
+</resources>
