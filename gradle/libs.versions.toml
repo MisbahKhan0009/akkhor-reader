@@ -1,0 +1,50 @@
+# Versions checked against the official release pages on 2026-12-01
+# (docs/phases/A1.md). Keep Gradle in step with
+# gradle/wrapper/gradle-wrapper.properties and GRADLE_VERSION in CI.
+
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+ksp = "2.3.13"
+compose-bom = "2026.11.01"
+haze = "2.0.1"
+androidx-core = "1.19.1"
+androidx-activity = "1.13.0"
+androidx-splashscreen = "1.2.0"
+coroutines = "1.11.0"
+room = "2.8.5"
+datastore = "1.3.0"
+junit = "4.13.2"
+orgjson = "20250517"
+
+[libraries]
+# Compose: ui, foundation and animation only. No material, no material3.
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
+compose-animation = { module = "androidx.compose.animation:animation" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
+androidx-core = { module = "androidx.core:core", version.ref = "androidx-core" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
+androidx-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidx-splashscreen" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+# From A2 (Room through KSP, settings in DataStore).
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+junit = { module = "junit:junit", version.ref = "junit" }
+# Android's org.json is a stub in JVM unit tests; this is the real one.
+orgjson = { module = "org.json:json", version.ref = "orgjson" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+# AGP 9 compiles Kotlin itself; declaring the Compose compiler plugin at
+# this version also aligns the Kotlin Gradle plugin to it.
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

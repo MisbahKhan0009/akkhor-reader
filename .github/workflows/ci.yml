@@ -1,0 +1,178 @@
+name: CI
+
+# Builds the engine library from the commit in engine.lock, then the app
+# (docs/phases/A1.md, "CI design").
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A push never cancels a running build on main: the engine build fills
+# the cache only when it finishes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engine:
+    name: Engine library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Engine commit
+        id: lock
+        run: |
+          sha=$(tr -d '[:space:]' < engine.lock)
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "engine.lock must hold one full commit SHA, found '$sha'"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      # Only what the build needs: the corpus under tests/ is large.
+      - name: Check out the engine
+        uses: actions/checkout@v4
+        with:
+          repository: MisbahKhan0009/akkhor
+          ref: ${{ steps.lock.outputs.sha }}
+          path: akkhor
+          sparse-checkout: |
+            android
+            crates
+            fonts
+            vendor
+
+      - name: Native.kt is the engine's, byte for byte
+        run: |
+          if ! cmp engine/src/main/java/dev/akkhor/Native.kt akkhor/android/Native.kt; then
+            echo "Copy android/Native.kt of the engine commit in engine.lock as-is."
+            diff akkhor/android/Native.kt engine/src/main/java/dev/akkhor/Native.kt || true
+            exit 1
+          fi
+
+      - name: Restore the libraries
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: jniLibs
+          key: libakkhor-${{ steps.lock.outputs.sha }}-${{ hashFiles('scripts/build_engine.sh') }}
+
+      - name: Rust for Android
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Rust build cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: akkhor
+          key: android
+
+      - name: Build libakkhor.so (three ABIs)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/build_engine.sh akkhor jniLibs
+
+      - name: Libraries
+        run: |
+          echo "Engine ${{ steps.lock.outputs.sha }}, cache hit: ${{ steps.cache.outputs.cache-hit == 'true' }}"
+          ls -l jniLibs/*/libakkhor.so
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jniLibs
+          path: jniLibs
+          retention-days: 1
+          if-no-files-found: error
+
+  checks:
+    name: Rules and versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guards work (each fails on a planted bad input)
+        run: python3 -I scripts/guard.py self-test
+
+      - name: No Material in sources or build files
+        run: python3 -I scripts/guard.py sources .
+
+      - name: Versions against the repositories
+        continue-on-error: true
+        run: python3 -I scripts/versions.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+  app:
+    name: App
+    needs: [engine, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Artifact tag
+        id: tag
+        run: echo "tag=$(date -u +%Y%m%d)-run${{ github.run_number }}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      # The wrapper properties name the one Gradle version; CI runs that one.
+      - name: Gradle version
+        id: gradle
+        run: |
+          v=$(sed -n 's#^distributionUrl=.*/gradle-\([0-9][^-]*\)-bin\.zip$#\1#p' gradle/wrapper/gradle-wrapper.properties)
+          test -n "$v" || { echo "No Gradle version in gradle-wrapper.properties"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jniLibs
+          path: engine/src/main/jniLibs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+
+      - name: Unit tests, debug and release APKs
+        run: gradle --stacktrace testDebugUnitTest assembleDebug assembleRelease
+
+      - name: No Material in the release dependency graph
+        run: |
+          gradle -q :app:dependencies --configuration releaseRuntimeClasspath > deps.txt
+          python3 -I scripts/guard.py deps deps.txt
+
+      - name: No INTERNET permission
+        run: |
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          shopt -s globstar nullglob
+          apks=(app/build/outputs/apk/**/*.apk)
+          test ${#apks[@]} -gt 0 || { echo "No APKs"; exit 1; }
+          for apk in "${apks[@]}"; do
+            "$aapt2" dump permissions "$apk" > "$apk.permissions.txt"
+            echo "$apk: $(grep -c uses-permission "$apk.permissions.txt" || true) permissions"
+          done
+          manifests=(app/build/intermediates/**/release*/**/AndroidManifest.xml)
+          python3 -I scripts/guard.py permissions app/build/outputs/apk/**/*.permissions.txt "${manifests[@]}"
+
+      - name: Sizes
+        run: bash scripts/size_report.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akkhor-reader-arm64-${{ steps.tag.outputs.tag }}
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ steps.tag.outputs.tag }}
+          path: '**/build/reports/tests/'
+          retention-days: 7
+          if-no-files-found: ignore
