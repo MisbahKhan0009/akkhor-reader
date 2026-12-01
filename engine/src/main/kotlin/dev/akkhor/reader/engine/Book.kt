@@ -32,9 +32,10 @@ class Book internal constructor(
     /**
      * Runs [block] on the book's dispatcher. The block makes its engine
      * calls and checks them without suspending, so the error kind read by
-     * [failure] belongs to that call's thread.
+     * [failure] belongs to that call's thread. A JSON answer of an
+     * unexpected shape becomes [EngineError.Internal].
      */
-    private suspend inline fun <T> call(crossinline block: () -> T): T = withContext(dispatcher) { block() }
+    private suspend inline fun <T> call(crossinline block: () -> T): T = withContext(dispatcher) { jsonGuard { block() } }
 
     // --- the book ------------------------------------------------------
 
@@ -53,6 +54,7 @@ class Book internal constructor(
 
     /** Draws the cover fitted into [bitmap] (top left); null when there is none (draw a placeholder). */
     suspend fun renderCover(bitmap: Bitmap): DrawnSize? = call {
+        checkBitmap(bitmap)
         val packed = Native.renderCover(handle, bitmap)
         if (packed < 0L) throw failure("renderCover")
         DrawnSize.unpack(packed)
@@ -83,10 +85,15 @@ class Book internal constructor(
      * pixel) whose top left is ([x], [y]); the tile is the bitmap's size.
      */
     suspend fun renderPageTile(page: Int, scale: Float, x: Int, y: Int, bitmap: Bitmap, theme: Int) = call {
+        checkBitmap(bitmap)
         if (Native.renderPageTile(handle, page, scale, x, y, bitmap, theme) != 0) throw failure("renderPageTile")
     }
 
-    /** Several tiles of one page; how many were drawn before [cancelRendering] stopped it. */
+    /**
+     * Several tiles of one page; how many were drawn before
+     * [cancelRendering] stopped it. Cancelling the coroutine calls
+     * [cancelRendering] at once; a call still queued does not run.
+     */
     suspend fun renderPageTiles(
         page: Int,
         scale: Float,
@@ -96,7 +103,10 @@ class Book internal constructor(
         theme: Int,
     ): Int {
         require(bitmaps.size == xs.size && xs.size == ys.size) { "one x and one y per bitmap" }
-        return call { nonNegative(Native.renderPageTiles(handle, page, scale, bitmaps, xs, ys, theme), "renderPageTiles") }
+        bitmaps.forEach(::checkBitmap)
+        return stopOnCancel({ cancelRendering() }) {
+            call { nonNegative(Native.renderPageTiles(handle, page, scale, bitmaps, xs, ys, theme), "renderPageTiles") }
+        }
     }
 
     /**
@@ -140,7 +150,12 @@ class Book internal constructor(
         n
     }
 
-    /** The exact size in bytes of the PDF these pages make (S08). */
+    /**
+     * The exact size in bytes of the PDF these pages make (S08). It walks
+     * every object of the pages, about as long as writing them: call it
+     * on a second [Book] of the same file, debounced while the range is
+     * being chosen, so the reader's book never waits.
+     */
     suspend fun pdfEstimateSize(pages: IntArray): Long = call {
         val n = Native.pdfEstimateSize(handle, pages)
         if (n < 0L) throw failure("pdfEstimateSize")
@@ -148,11 +163,11 @@ class Book internal constructor(
     }
 
     /** Starts writing [pages] as a new PDF at [path] with progress (S14). */
-    suspend fun pdfWriteStart(pages: IntArray, path: String): PdfExport = call {
+    suspend fun pdfWriteStart(pages: IntArray, path: String): PdfExport = acquireSafely(dispatcher, {
         val id = Native.pdfWriteStart(handle, pages, path)
         if (id == 0L) throw failure("pdfWriteStart")
         PdfExport(id, this)
-    }
+    }, { it.cancel() })
 
     /**
      * Writes [pages] to [path] start to end, reporting progress 0 to 1.
@@ -202,6 +217,7 @@ class Book internal constructor(
 
     /** Draws [screen] of the laid-out unit; the bitmap must be the laid-out size. */
     suspend fun renderFlowPage(screen: Int, bitmap: Bitmap, theme: Int) = call {
+        checkBitmap(bitmap)
         if (Native.renderFlowPage(handle, screen, bitmap, theme) != 0) throw failure("renderFlowPage")
     }
 
@@ -212,6 +228,7 @@ class Book internal constructor(
 
     /** Draws the whole picture [id] of [screen] fitted into [bitmap]; the size drawn. */
     suspend fun renderPicture(screen: Int, id: Int, bitmap: Bitmap): DrawnSize = call {
+        checkBitmap(bitmap)
         val packed = Native.renderPicture(handle, screen, id, bitmap)
         if (packed < 0L) throw failure("renderPicture")
         DrawnSize.unpack(packed) ?: DrawnSize(0, 0)
@@ -231,7 +248,11 @@ class Book internal constructor(
         EnginePacking.range(nullable(Native.wordAt(handle, pos.packed))) ?: throw failure("wordAt")
     }
 
-    /** The link under (x, y) on a laid-out screen (taps within 24 px count); null when there is none. */
+    /**
+     * The link under (x, y) on a laid-out screen (taps within 24 px
+     * count); null when there is none. [Link.Kind.UNSUPPORTED] is a link
+     * the engine cannot follow (a script, a missing target): say so.
+     */
     suspend fun linkAt(screen: Int, x: Float, y: Float): Link? = call {
         Native.linkAt(handle, screen, x, y)?.let(EngineJson::link)
     }
@@ -314,7 +335,9 @@ class Book internal constructor(
     /**
      * Where a stored quote is now (X11), given the text stored [before] and
      * [after] it; null when it is not in the book or no single place wins.
-     * Reads the whole book.
+     * Up to 200 characters of each context are used. Reads the whole
+     * book: call it on a second [Book] of the same file, on a background
+     * thread, so the reader's book never waits.
      */
     suspend fun findQuote(quote: String, before: String?, after: String?): LocatorRange? = call {
         val json = Native.findQuote(handle, quote, before, after)
@@ -340,11 +363,11 @@ class Book internal constructor(
     // --- whole-book search -------------------------------------------------
 
     /** Starts a search; read its hits with [BookSearch.next]. */
-    suspend fun startSearch(query: String): BookSearch = call {
+    suspend fun startSearch(query: String): BookSearch = acquireSafely(dispatcher, {
         val id = Native.searchStart(handle, query)
         if (id == 0L) throw failure("searchStart")
         BookSearch(id, this)
-    }
+    }, { it.cancel() })
 
     /** The next batch. The engine sets an error for a search it no longer has. */
     internal suspend fun searchNext(id: Long, max: Int): SearchBatch? = call {
@@ -358,7 +381,11 @@ class Book internal constructor(
 
     // --- closing -----------------------------------------------------------
 
-    /** Closes the book after calls already queued; harmless twice. Drops its searches and exports. */
+    /**
+     * Closes the book after calls already queued; harmless twice. Drops
+     * its searches and exports. Prefer [Engine.withBook], which always
+     * closes.
+     */
     suspend fun close() {
         if (isClosed) return
         withContext(NonCancellable) {
