@@ -52,7 +52,7 @@ import dev.akkhor.reader.design.pressScale
 import java.util.Date
 
 /** What the book menu can do (L04, part of it in A2). */
-internal enum class BookAction { DETAILS, SELECT, ADD_TO_SHELF, TOGGLE_FINISHED, REMOVE }
+internal enum class BookAction { DETAILS, SELECT, ADD_TO_SHELF, TOGGLE_FINISHED, REMOVE, DELETE_FILE }
 
 /**
  * The book menu (L04): grows over the long-pressed card, on the
@@ -83,7 +83,9 @@ internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAc
                 stringResource(if (book.status == BookStatus.FINISHED) R.string.menu_mark_unread else R.string.menu_mark_finished),
             ) { onAction(BookAction.TOGGLE_FINISHED) }
             Hairline()
-            MenuRow(stringResource(R.string.menu_remove), destructive = true) { onAction(BookAction.REMOVE) }
+            MenuRow(stringResource(R.string.menu_remove)) { onAction(BookAction.REMOVE) }
+            Hairline()
+            MenuRow(stringResource(R.string.menu_delete_file), destructive = true) { onAction(BookAction.DELETE_FILE) }
         }
     }
 }
@@ -340,5 +342,52 @@ internal fun BoxScope.SelectionBar(
             dev.akkhor.reader.design.AkChip(stringResource(R.string.action_finished), false, onFinished, Modifier.weight(1f))
             dev.akkhor.reader.design.AkChip(stringResource(R.string.action_remove), false, onRemove, Modifier.weight(1f))
         }
+    }
+}
+
+/**
+ * Deletes the book's file (L12, the only way a file is deleted): a file
+ * path directly, a document through its provider. True when it is gone.
+ */
+internal fun deleteBookFile(context: android.content.Context, book: BookEntity): Boolean =
+    runCatching {
+        if (book.path.startsWith("content:")) {
+            android.provider.DocumentsContract.deleteDocument(context.contentResolver, android.net.Uri.parse(book.path))
+        } else {
+            val f = java.io.File(book.path)
+            f.delete() || !f.exists()
+        }
+    }.getOrDefault(false)
+
+/**
+ * The delete confirmation (L12): names the file and its folder and says
+ * what goes with it. Cancel comes first, so it has the focus first.
+ */
+@Composable
+internal fun BoxScope.DeleteConfirm(book: BookEntity, failed: Boolean, onCancel: () -> Unit, onDelete: () -> Unit) {
+    val c = AkTheme.colors
+    val scrimInteraction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(c.scrim)
+            .clickable(scrimInteraction, indication = null, onClick = onCancel),
+    )
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        Modifier
+            .align(Alignment.Center)
+            .padding(24.dp)
+            .widthIn(max = 360.dp)
+            .clip(shape)
+            .background(c.glassSolid, shape)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AkText(stringResource(R.string.delete_title), AkTheme.type.title3, Modifier.semantics { heading() })
+        AkText(stringResource(R.string.delete_body, book.name, book.folder), AkTheme.type.body, color = c.t2)
+        if (failed) AkText(stringResource(R.string.delete_failed), AkTheme.type.subhead, color = c.red)
+        AkButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth(), primary = false)
+        AkButton(stringResource(R.string.delete), onDelete, Modifier.fillMaxWidth())
     }
 }

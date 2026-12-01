@@ -81,4 +81,10 @@
     <string name="selected_count">%s selected</string>
     <string name="action_remove">Remove</string>
     <string name="action_finished">Mark finished</string>
+    <string name="menu_delete_file">Delete file</string>
+    <string name="delete_title">Delete this file?</string>
+    <string name="delete_body">%1$s in %2$s will be deleted from this phone, with its reading place. This cannot be undone.</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="delete_failed">The file could not be deleted.</string>
 </resources>

@@ -141,6 +141,8 @@ fun LibraryScreen(
     // L05: the chosen books, kept across rotation; null when not selecting.
     var selection by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     var shelfForMany by remember { mutableStateOf(false) }
+    var deleteFor by remember { mutableStateOf<BookEntity?>(null) }
+    var deleteFailed by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<UndoToast?>(null) }
     LaunchedEffect(toast?.id) {
         if (toast != null) {
@@ -154,10 +156,11 @@ fun LibraryScreen(
 
     // A sheet (L06, X01, X03) covers the bottom of the screen: the shell
     // hides the tab bar while one is open.
-    val sheetOpen = detailsFor != null || blockedFor != null || selection != null
+    val sheetOpen = detailsFor != null || blockedFor != null || selection != null || deleteFor != null
     LaunchedEffect(sheetOpen) { onSheet(sheetOpen) }
     BackHandler(enabled = sheetOpen) {
         when {
+            deleteFor != null -> deleteFor = null
             detailsFor != null -> detailsFor = null
             blockedFor != null -> blockedFor = null
             else -> selection = null
@@ -290,6 +293,10 @@ fun LibraryScreen(
                             when (action) {
                                 BookAction.DETAILS -> detailsFor = book
                             BookAction.SELECT -> selection = listOf(book.id)
+                            BookAction.DELETE_FILE -> {
+                                deleteFailed = false
+                                deleteFor = book
+                            }
                             BookAction.ADD_TO_SHELF -> shelfFor = book
                                 BookAction.TOGGLE_FINISHED -> scope.launch {
                                     val before = books.getAll(listOf(book.id))
@@ -378,6 +385,20 @@ fun LibraryScreen(
                         toast = UndoToast(shelvesText, { dao.restoreMembership(ids, before) })
                     }
                     selection = null
+                }
+            }
+        }
+        deleteFor?.let { b ->
+            DeleteConfirm(b, deleteFailed, onCancel = { deleteFor = null }) {
+                scope.launch {
+                    val gone = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteBookFile(context, b) }
+                    if (gone) {
+                        b.coverFile?.takeIf { it.isNotEmpty() }?.let { dev.akkhor.reader.data.covers.Covers.file(context, it).delete() }
+                        db.books().delete(listOf(b.id))
+                        deleteFor = null
+                    } else {
+                        deleteFailed = true
+                    }
                 }
             }
         }

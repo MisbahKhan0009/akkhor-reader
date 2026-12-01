@@ -80,4 +80,10 @@
     <string name="selected_count">%sটি বাছাই করা</string>
     <string name="action_remove">সরান</string>
     <string name="action_finished">শেষ চিহ্নিত</string>
+    <string name="menu_delete_file">ফাইল মুছুন</string>
+    <string name="delete_title">ফাইলটি মুছবেন?</string>
+    <string name="delete_body">%2$s ফোল্ডারের %1$s এই ফোন থেকে মুছে যাবে, পড়ার জায়গাসহ। এটি ফেরানো যাবে না।</string>
+    <string name="cancel">বাতিল</string>
+    <string name="delete">মুছুন</string>
+    <string name="delete_failed">ফাইলটি মোছা গেল না।</string>
 </resources>

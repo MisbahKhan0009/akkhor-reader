@@ -80,4 +80,10 @@
     <string name="selected_count">%s चुनी गईं</string>
     <string name="action_remove">हटाएँ</string>
     <string name="action_finished">पूरी चिह्नित</string>
+    <string name="menu_delete_file">फ़ाइल हटाएँ</string>
+    <string name="delete_title">यह फ़ाइल हटाएँ?</string>
+    <string name="delete_body">%2$s फ़ोल्डर की %1$s इस फ़ोन से हट जाएगी, पढ़ने की जगह के साथ। इसे वापस नहीं किया जा सकता।</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="delete">हटाएँ</string>
+    <string name="delete_failed">फ़ाइल हटाई नहीं जा सकी।</string>
 </resources>
