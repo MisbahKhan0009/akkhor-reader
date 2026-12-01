@@ -139,7 +139,7 @@ jobs:
           gradle-version: ${{ steps.gradle.outputs.version }}
 
       - name: Unit tests, debug and release APKs
-        run: gradle --stacktrace testDebugUnitTest assembleDebug assembleRelease
+        run: gradle --continue testDebugUnitTest assembleDebug assembleRelease
 
       - name: No Material in the release dependency graph
         run: |

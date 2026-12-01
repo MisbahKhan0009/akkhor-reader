@@ -3,6 +3,6 @@
     <!-- O01: the splash ground and the mark's own square. -->
     <color name="splash_background">#FF131316</color>
     <color name="mark_background">#FF1D1D20</color>
-    <!-- F01 --bg, light; values-night has the dark one. -->
+    <!-- F01 bg token, light; values-night has the dark one. -->
     <color name="window_background">#FFF2F2F7</color>
 </resources>
