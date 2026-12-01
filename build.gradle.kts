@@ -5,21 +5,24 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.compose) apply false
-    alias(libs.plugins.ksp) apply false
 }
 
 // Settings every module shares (docs/phases/A1.md): minSdk 26, the current
-// stable platform for compile and target, JVM 17.
+// stable platform for compile and target, JVM 17. Compose 1.13 needs the
+// platform's first minor release (37.1) to compile against.
 object Sdk {
     const val MIN = 26
     const val COMPILE = 37
+    const val COMPILE_MINOR = 1
     const val TARGET = 37
 }
 
 subprojects {
     pluginManager.withPlugin("com.android.library") {
         extensions.configure<LibraryExtension> {
-            compileSdk = Sdk.COMPILE
+            compileSdk {
+                version = release(Sdk.COMPILE) { minorApiLevel = Sdk.COMPILE_MINOR }
+            }
             defaultConfig {
                 minSdk = Sdk.MIN
                 consumerProguardFiles("consumer-rules.pro")
@@ -32,7 +35,9 @@ subprojects {
     }
     pluginManager.withPlugin("com.android.application") {
         extensions.configure<ApplicationExtension> {
-            compileSdk = Sdk.COMPILE
+            compileSdk {
+                version = release(Sdk.COMPILE) { minorApiLevel = Sdk.COMPILE_MINOR }
+            }
             defaultConfig {
                 minSdk = Sdk.MIN
                 targetSdk = Sdk.TARGET

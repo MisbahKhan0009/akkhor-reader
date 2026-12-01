@@ -1,13 +1,13 @@
-# Versions checked against the official release pages on 2026-12-01
-# (docs/phases/A1.md). Keep Gradle in step with
-# gradle/wrapper/gradle-wrapper.properties and GRADLE_VERSION in CI.
+# Versions checked against the repositories on 2026-12-02 (CI prints the
+# table each run: scripts/versions.py). Gradle's version lives in
+# gradle/wrapper/gradle-wrapper.properties; CI runs that one.
 
 [versions]
 agp = "9.5.3"
 kotlin = "2.4.21"
-ksp = "2.3.13"
+ksp = "2.3.14"
 compose-bom = "2026.11.01"
-haze = "2.0.1"
+haze = "2.1.0"
 androidx-core = "1.19.1"
 androidx-activity = "1.13.0"
 androidx-splashscreen = "1.2.0"
@@ -15,7 +15,7 @@ coroutines = "1.11.0"
 room = "2.8.5"
 datastore = "1.3.0"
 junit = "4.13.2"
-orgjson = "20250517"
+orgjson = "20260814"
 
 [libraries]
 # Compose: ui, foundation and animation only. No material, no material3.
