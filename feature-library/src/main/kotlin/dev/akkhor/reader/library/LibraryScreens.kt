@@ -118,6 +118,11 @@ fun LibraryScreen(
     val hero = if (searching) null else LibraryLogic.hero(all)
     val words = LibraryLogic.LabelWords(stringResource(R.string.label_new), stringResource(R.string.label_finished))
     var menuFor by remember { mutableStateOf<BookEntity?>(null) }
+    var sortOpen by remember { mutableStateOf(false) }
+    var shelfFor by remember { mutableStateOf<BookEntity?>(null) }
+    var shelvesOpen by remember { mutableStateOf(false) }
+    val shelvesText = stringResource(R.string.toast_shelves)
+    val shelfDeletedText = stringResource(R.string.toast_shelf_deleted)
     var detailsFor by remember { mutableStateOf<BookEntity?>(null) }
     var toast by remember { mutableStateOf<UndoToast?>(null) }
     LaunchedEffect(toast?.id) {
@@ -201,14 +206,23 @@ fun LibraryScreen(
                 }
             } else {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
-                    ShelfChips(shelves, settings.filter.shelfId) { id ->
+                    ShelfChips(shelves, settings.filter.shelfId, onEdit = { shelvesOpen = true }) { id ->
                         scope.launch { settingsStore.setFilter(settings.filter.copy(shelfId = id)) }
                     }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "count") {
-                    CountRow(shown.size, settings.sort, language, scan.running) {
-                        val next = SortOrder.entries[(settings.sort.ordinal + 1) % SortOrder.entries.size]
-                        scope.launch { settingsStore.setSort(next) }
+                    CountRow(shown.size, settings.sort, language, scan.running, onSort = { sortOpen = true }) {
+                        if (sortOpen) {
+                            SortFilterPanel(
+                                sort = settings.sort,
+                                filter = settings.filter,
+                                counts = LibraryLogic.counts(all, settings.filter, membership),
+                                language = language,
+                                onSort = { scope.launch { settingsStore.setSort(it) } },
+                                onFilter = { scope.launch { settingsStore.setFilter(it) } },
+                                onDismiss = { sortOpen = false },
+                            )
+                        }
                     }
                 }
             }
@@ -224,6 +238,7 @@ fun LibraryScreen(
                             val books = db.books()
                             when (action) {
                                 BookAction.DETAILS -> detailsFor = book
+                            BookAction.ADD_TO_SHELF -> shelfFor = book
                                 BookAction.TOGGLE_FINISHED -> scope.launch {
                                     val before = books.getAll(listOf(book.id))
                                     val finished = book.status != BookStatus.FINISHED
@@ -251,30 +266,66 @@ fun LibraryScreen(
             }
         }
         detailsFor?.let { d -> BookDetails(d, language) { detailsFor = null } }
-    }
-}
-
-@Composable
-private fun ShelfChips(shelves: List<ShelfCount>, selected: Long?, onSelect: (Long?) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { AkChip(stringResource(R.string.shelf_all), selected == null, { onSelect(null) }) }
-        items(shelves.filter { it.enabled }, key = { it.id }) { s ->
-            AkChip(s.name, selected == s.id, { onSelect(s.id) })
+        shelfFor?.let { b ->
+            AddToShelfPanel(
+                shelves = shelves,
+                member = membership.filter { it.bookId == b.id }.map { it.shelfId }.toSet(),
+                onDismiss = { shelfFor = null },
+            ) { add, remove, create ->
+                shelfFor = null
+                scope.launch {
+                    val dao = db.shelves()
+                    val made = create.map { dao.create(it) }
+                    val before = dao.applyShelves(listOf(b.id), add + made, remove)
+                    toast = UndoToast(shelvesText, { dao.restoreMembership(listOf(b.id), before) })
+                }
+            }
+        }
+        if (shelvesOpen) {
+            ShelvesPanel(
+                shelves = shelves,
+                onRename = { id, name -> scope.launch { db.shelves().rename(id, name) } },
+                onDelete = { s ->
+                    scope.launch {
+                        val dao = db.shelves()
+                        val entity = dao.all().firstOrNull { it.id == s.id } ?: return@launch
+                        val rows = dao.rowsOf(s.id)
+                        dao.delete(s.id)
+                        if (settings.filter.shelfId == s.id) settingsStore.setFilter(settings.filter.copy(shelfId = null))
+                        toast = UndoToast(shelfDeletedText, { dao.restoreShelf(entity, rows) })
+                    }
+                },
+                onCreate = { name -> scope.launch { db.shelves().create(name) } },
+                onDismiss = { shelvesOpen = false },
+            )
         }
     }
 }
 
 @Composable
-private fun CountRow(count: Int, sort: SortOrder, language: String, scanning: Boolean, onSort: () -> Unit) {
-    val sortName = stringResource(
-        when (sort) {
-            SortOrder.RECENT -> R.string.sort_recent
-            SortOrder.TITLE -> R.string.sort_title
-            SortOrder.AUTHOR -> R.string.sort_author
-            SortOrder.ADDED -> R.string.sort_added
-            SortOrder.PROGRESS -> R.string.sort_progress
-        },
-    )
+private fun ShelfChips(shelves: List<ShelfCount>, selected: Long?, onEdit: () -> Unit, onSelect: (Long?) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { AkChip(stringResource(R.string.shelf_all), selected == null, { onSelect(null) }) }
+            items(shelves.filter { it.enabled }, key = { it.id }) { s ->
+                AkChip(s.name, selected == s.id, { onSelect(s.id) })
+            }
+        }
+        // The edit chip stays pinned at the right (L01) and opens Shelves (L10).
+        AkChip(stringResource(R.string.shelf_edit), false, onEdit, Modifier.padding(start = 8.dp), glass = true)
+    }
+}
+
+@Composable
+private fun CountRow(
+    count: Int,
+    sort: SortOrder,
+    language: String,
+    scanning: Boolean,
+    onSort: () -> Unit,
+    panel: @Composable () -> Unit,
+) {
+    val sortName = sortName(sort)
     val interaction = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         val text = pluralStringResource(R.plurals.library_books, count, count.toString())
@@ -296,6 +347,7 @@ private fun CountRow(count: Int, sort: SortOrder, language: String, scanning: Bo
             contentAlignment = Alignment.Center,
         ) {
             AkText(sortName, AkTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = AkTheme.colors.accentInk)
+            panel()
         }
     }
 }

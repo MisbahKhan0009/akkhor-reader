@@ -211,6 +211,32 @@ def walk(s, engine_sha):
     s.expect("Search books and text", "search button label")
     s.alive("cold start")
 
+    # Title search (L08, L09): the button turns into a field; typing filters.
+    s.tap("Search books and text", "search button")
+    s.expect("Searches stay on this phone.", "search open, recent searches")
+    sh("input text smoke")
+    time.sleep(2)
+    s.shot("04b-search")
+    s.expect("Titles and authors · 1 book", "search results")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    if s.find("Close search"):
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    s.expect("Search books and text", "search closed, tab bar back")
+
+    # Book menu (L04) by a long press, then details (L06).
+    box = s.find("akkhor-smoke")
+    if box:
+        x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+        sh(f"input swipe {x} {y} {x} {y} 900")
+        time.sleep(1.5)
+        s.shot("04c-book-menu")
+        s.tap("Details", "book menu: details")
+        s.expect("Format", "book details")
+        s.shot("04d-details")
+        s.tap("Close", "close details")
+
     s.tap("Archive", "archive tab")
     s.shot("05-archive-dark")
     s.tap("Notes", "notes tab")

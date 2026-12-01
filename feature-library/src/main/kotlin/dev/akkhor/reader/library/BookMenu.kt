@@ -50,12 +50,13 @@ import dev.akkhor.reader.design.pressScale
 import java.util.Date
 
 /** What the book menu can do (L04, part of it in A2). */
-internal enum class BookAction { DETAILS, TOGGLE_FINISHED, REMOVE }
+internal enum class BookAction { DETAILS, ADD_TO_SHELF, TOGGLE_FINISHED, REMOVE }
 
 /**
  * The book menu (L04): grows over the long-pressed card, on the
  * text-carrying glass tint (opaque here: a popup window has no backdrop
- * to blur). Details, Mark finished or unread, Remove from library.
+ * to blur). Details, Add to shelf, Mark finished or unread, Remove from
+ * library.
  */
 @Composable
 internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAction) -> Unit) {
@@ -71,6 +72,8 @@ internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAc
                 .semantics { paneTitle = title },
         ) {
             MenuRow(stringResource(R.string.menu_details)) { onAction(BookAction.DETAILS) }
+            Hairline()
+            MenuRow(stringResource(R.string.menu_add_to_shelf)) { onAction(BookAction.ADD_TO_SHELF) }
             Hairline()
             MenuRow(
                 stringResource(if (book.status == BookStatus.FINISHED) R.string.menu_mark_unread else R.string.menu_mark_finished),

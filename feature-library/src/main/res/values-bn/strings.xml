@@ -51,4 +51,18 @@
     <string name="details_never">কখনো না</string>
     <string name="close">বন্ধ করুন</string>
     <string name="book_menu">বইয়ের কাজ</string>
+    <string name="sort_and_filter">সাজানো ও ফিল্টার</string>
+    <string name="section_sort">সাজানো</string>
+    <string name="section_status">অবস্থা</string>
+    <string name="status_reading">পড়ছি</string>
+    <string name="filter_reset">সব দেখান</string>
+    <string name="menu_add_to_shelf">তাকে যোগ করুন</string>
+    <string name="shelf_new">নতুন তাক</string>
+    <string name="shelf_name_hint">তাকের নাম</string>
+    <string name="done">হয়েছে</string>
+    <string name="toast_shelves">তাক বদলানো হয়েছে</string>
+    <string name="shelves_title">তাক</string>
+    <string name="shelf_delete">%s তাক মুছুন</string>
+    <string name="toast_shelf_deleted">তাক মোছা হয়েছে। বইগুলো থাকবে।</string>
+    <string name="shelf_add">যোগ করুন</string>
 </resources>

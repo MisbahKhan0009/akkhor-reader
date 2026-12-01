@@ -52,4 +52,18 @@
     <string name="details_never">Never</string>
     <string name="close">Close</string>
     <string name="book_menu">Book actions</string>
+    <string name="sort_and_filter">Sort and filter</string>
+    <string name="section_sort">Sort</string>
+    <string name="section_status">Status</string>
+    <string name="status_reading">Reading</string>
+    <string name="filter_reset">Show all</string>
+    <string name="menu_add_to_shelf">Add to shelf</string>
+    <string name="shelf_new">New shelf</string>
+    <string name="shelf_name_hint">Shelf name</string>
+    <string name="done">Done</string>
+    <string name="toast_shelves">Shelves changed</string>
+    <string name="shelves_title">Shelves</string>
+    <string name="shelf_delete">Delete shelf %s</string>
+    <string name="toast_shelf_deleted">Shelf deleted. Its books stay.</string>
+    <string name="shelf_add">Add</string>
 </resources>

@@ -51,4 +51,18 @@
     <string name="details_never">कभी नहीं</string>
     <string name="close">बंद करें</string>
     <string name="book_menu">किताब के काम</string>
+    <string name="sort_and_filter">क्रम और फ़िल्टर</string>
+    <string name="section_sort">क्रम</string>
+    <string name="section_status">स्थिति</string>
+    <string name="status_reading">पढ़ रहे हैं</string>
+    <string name="filter_reset">सभी दिखाएँ</string>
+    <string name="menu_add_to_shelf">शेल्फ़ में जोड़ें</string>
+    <string name="shelf_new">नई शेल्फ़</string>
+    <string name="shelf_name_hint">शेल्फ़ का नाम</string>
+    <string name="done">हो गया</string>
+    <string name="toast_shelves">शेल्फ़ बदली गईं</string>
+    <string name="shelves_title">शेल्फ़</string>
+    <string name="shelf_delete">%s शेल्फ़ हटाएँ</string>
+    <string name="toast_shelf_deleted">शेल्फ़ हटाई गई। किताबें रहेंगी।</string>
+    <string name="shelf_add">जोड़ें</string>
 </resources>
