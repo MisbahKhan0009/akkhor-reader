@@ -28,4 +28,28 @@
     <string name="book_protected">Protected</string>
     <!-- TalkBack: "The Odyssey, Homer, 12%" -->
     <string name="card_description">%1$s, %2$s</string>
+    <string name="search_hint">Search titles and authors</string>
+    <string name="search_recent">Recent</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_local">Searches stay on this phone.</string>
+    <string name="search_titles">Titles and authors · %s</string>
+    <string name="search_none">No titles or authors match.</string>
+    <string name="search_close">Close search</string>
+    <string name="menu_details">Details</string>
+    <string name="menu_mark_finished">Mark as finished</string>
+    <string name="menu_mark_unread">Mark as unread</string>
+    <string name="menu_remove">Remove from library</string>
+    <string name="toast_removed">Removed from library</string>
+    <string name="toast_finished">Marked as finished</string>
+    <string name="toast_unread">Marked as unread</string>
+    <string name="undo">Undo</string>
+    <string name="details_format">Format</string>
+    <string name="details_size">Size</string>
+    <string name="details_pages">Pages</string>
+    <string name="details_folder">Folder</string>
+    <string name="details_added">Added</string>
+    <string name="details_last_read">Last read</string>
+    <string name="details_never">Never</string>
+    <string name="close">Close</string>
+    <string name="book_menu">Book actions</string>
 </resources>

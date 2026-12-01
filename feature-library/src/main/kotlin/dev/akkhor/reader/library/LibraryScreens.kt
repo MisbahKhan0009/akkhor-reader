@@ -2,7 +2,9 @@ package dev.akkhor.reader.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,7 +32,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.akkhor.reader.data.db.AkkhorDatabase
 import dev.akkhor.reader.data.db.BookEntity
+import dev.akkhor.reader.data.db.BookStatus
 import dev.akkhor.reader.data.db.ShelfCount
 import dev.akkhor.reader.data.library.LibraryLogic
 import dev.akkhor.reader.data.scan.ChosenFolders
@@ -67,13 +73,16 @@ import dev.akkhor.reader.design.AkTheme
 import dev.akkhor.reader.design.BodyText
 import dev.akkhor.reader.design.TopLevelScreen
 import dev.akkhor.reader.design.pressScale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Library (L01 dark, L02 light) with the books Room knows: the hero card
  * for the book read last, shelf chips, the count and sort, and the cover
  * grid with one meta label per card. While nothing is found it is L07.
- * [language] is the interface language (digits follow it).
+ * [language] is the interface language (digits follow it). With a
+ * [query] (L08, L09) it shows recent searches, then the titles and
+ * authors that match on every keystroke; [onQuery] runs a recent search.
  */
 @Composable
 fun LibraryScreen(
@@ -81,6 +90,8 @@ fun LibraryScreen(
     contentPadding: PaddingValues,
     language: String,
     onOpenBook: (BookEntity) -> Unit,
+    query: String? = null,
+    onQuery: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val db = remember(context) { AkkhorDatabase.get(context) }
@@ -93,53 +104,153 @@ fun LibraryScreen(
     val scan by remember(context) { Scans.observe(context) }.collectAsState(initial = ScanState(false, false, 0, 0))
 
     val all = books ?: return
-    if (all.isEmpty()) {
+    val recent by remember(db) { db.recentSearches().observe() }.collectAsState(initial = emptyList())
+    if (all.isEmpty() && query == null) {
         LibraryEmpty(title, contentPadding, settings, scan, onOpenBook)
         return
     }
-    val shown = LibraryLogic.sort(LibraryLogic.filter(all, settings.filter, membership), settings.sort)
-    val hero = LibraryLogic.hero(all)
+    val searching = query != null
+    val shown = if (searching) {
+        if (query.isNullOrBlank()) emptyList() else LibraryLogic.sort(all.filter { LibraryLogic.matches(it, query) }, SortOrder.TITLE)
+    } else {
+        LibraryLogic.sort(LibraryLogic.filter(all, settings.filter, membership), settings.sort)
+    }
+    val hero = if (searching) null else LibraryLogic.hero(all)
     val words = LibraryLogic.LabelWords(stringResource(R.string.label_new), stringResource(R.string.label_finished))
+    var menuFor by remember { mutableStateOf<BookEntity?>(null) }
+    var detailsFor by remember { mutableStateOf<BookEntity?>(null) }
+    var toast by remember { mutableStateOf<UndoToast?>(null) }
+    LaunchedEffect(toast?.id) {
+        if (toast != null) {
+            delay(5000)
+            toast = null
+        }
+    }
+    val removedText = stringResource(R.string.toast_removed)
+    val finishedText = stringResource(R.string.toast_finished)
+    val unreadText = stringResource(R.string.toast_unread)
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 150.dp),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            bottom = contentPadding.calculateBottomPadding(),
-        ),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
-            // The large title, 20 dp from the screen edge like every top-level screen.
-            AkText(
-                title,
-                AkTheme.type.largeTitle,
-                Modifier.statusBarsPadding().padding(top = 8.dp, start = 4.dp).heightIn(min = 52.dp).semantics { heading() },
-                maxLines = 1,
-            )
-        }
-        if (hero != null) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
-                HeroCard(hero, words, language) { onOpenBook(hero) }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 150.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
+                // The large title, 20 dp from the screen edge like every top-level screen.
+                AkText(
+                    title,
+                    AkTheme.type.largeTitle,
+                    Modifier.statusBarsPadding().padding(top = 8.dp, start = 4.dp).heightIn(min = 52.dp).semantics { heading() },
+                    maxLines = 1,
+                )
+            }
+            if (hero != null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
+                    HeroCard(hero, words, language) { onOpenBook(hero) }
+                }
+            }
+            if (searching && query.isNullOrBlank()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "recent") {
+                    Column {
+                        if (recent.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AkText(
+                                    stringResource(R.string.search_recent),
+                                    AkTheme.type.headline,
+                                    Modifier.weight(1f).semantics { heading() },
+                                )
+                                val clearInteraction = remember { MutableInteractionSource() }
+                                Box(
+                                    Modifier
+                                        .heightIn(min = 44.dp)
+                                        .clickable(clearInteraction, indication = null, role = Role.Button) {
+                                            scope.launch { db.recentSearches().clear() }
+                                        }
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AkText(stringResource(R.string.search_clear), AkTheme.type.subhead, color = AkTheme.colors.accentInk)
+                                }
+                            }
+                            recent.forEach { r -> RecentRow(r.text) { onQuery(r.text) } }
+                        }
+                        AkText(
+                            stringResource(R.string.search_local),
+                            AkTheme.type.footnote,
+                            Modifier.padding(top = 12.dp, start = 4.dp),
+                            color = AkTheme.colors.t2,
+                        )
+                    }
+                }
+            } else if (searching) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "results") {
+                    val books = pluralStringResource(R.plurals.library_books, shown.size, shown.size.toString())
+                    AkText(
+                        if (shown.isEmpty()) stringResource(R.string.search_none) else LibraryLogic.digits(stringResource(R.string.search_titles, books), language),
+                        AkTheme.type.subhead,
+                        Modifier.heightIn(min = 44.dp).padding(start = 4.dp, top = 12.dp),
+                        color = AkTheme.colors.t2,
+                    )
+                }
+            } else {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
+                    ShelfChips(shelves, settings.filter.shelfId) { id ->
+                        scope.launch { settingsStore.setFilter(settings.filter.copy(shelfId = id)) }
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "count") {
+                    CountRow(shown.size, settings.sort, language, scan.running) {
+                        val next = SortOrder.entries[(settings.sort.ordinal + 1) % SortOrder.entries.size]
+                        scope.launch { settingsStore.setSort(next) }
+                    }
+                }
+            }
+            items(shown, key = { it.id }) { book ->
+                Box {
+                    BookCard(book, words, language, onLongPress = { menuFor = book }) {
+                        if (searching) query?.let { rememberSearch(context, it) }
+                        onOpenBook(book)
+                    }
+                    if (menuFor?.id == book.id) {
+                        BookMenu(book, onDismiss = { menuFor = null }) { action ->
+                            menuFor = null
+                            val books = db.books()
+                            when (action) {
+                                BookAction.DETAILS -> detailsFor = book
+                                BookAction.TOGGLE_FINISHED -> scope.launch {
+                                    val before = books.getAll(listOf(book.id))
+                                    val finished = book.status != BookStatus.FINISHED
+                                    if (finished) {
+                                        books.setStatus(listOf(book.id), BookStatus.FINISHED, System.currentTimeMillis())
+                                    } else {
+                                        books.setStatus(listOf(book.id), BookStatus.NEW, null)
+                                    }
+                                    toast = UndoToast(if (finished) finishedText else unreadText, { books.restore(before) })
+                                }
+                                BookAction.REMOVE -> scope.launch {
+                                    books.setRemoved(listOf(book.id), true)
+                                    toast = UndoToast(removedText, { books.setRemoved(listOf(book.id), false) })
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
-            ShelfChips(shelves, settings.filter.shelfId) { id ->
-                scope.launch { settingsStore.setFilter(settings.filter.copy(shelfId = id)) }
+        toast?.let { t ->
+            ToastBar(t, contentPadding.calculateBottomPadding()) {
+                toast = null
+                scope.launch { t.undo() }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }, key = "count") {
-            CountRow(shown.size, settings.sort, language, scan.running) {
-                val next = SortOrder.entries[(settings.sort.ordinal + 1) % SortOrder.entries.size]
-                scope.launch { settingsStore.setSort(next) }
-            }
-        }
-        items(shown, key = { it.id }) { book ->
-            BookCard(book, words, language) { onOpenBook(book) }
-        }
+        detailsFor?.let { d -> BookDetails(d, language) { detailsFor = null } }
     }
 }
 
@@ -201,7 +312,14 @@ private fun tintOf(book: BookEntity): Color =
  * skeleton (X07).
  */
 @Composable
-private fun BookCard(book: BookEntity, words: LibraryLogic.LabelWords, language: String, onOpen: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun BookCard(
+    book: BookEntity,
+    words: LibraryLogic.LabelWords,
+    language: String,
+    onLongPress: () -> Unit = {},
+    onOpen: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val cover by rememberCover(book.coverFile)
     val tint = tintOf(book)
@@ -220,7 +338,13 @@ private fun BookCard(book: BookEntity, words: LibraryLogic.LabelWords, language:
             .pressScale(interaction)
             .clip(shape)
             .background(if (book.coverFile == null) AkTheme.colors.bg3 else tint)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onOpen)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onLongClick = onLongPress,
+                onClick = onOpen,
+            )
             .clearAndSetSemantics { contentDescription = description },
     ) {
         val image = cover

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import dev.akkhor.reader.data.settings.AppSettings
 import dev.akkhor.reader.data.settings.Settings
 import dev.akkhor.reader.library.ArchiveScreen
 import dev.akkhor.reader.library.LibraryScreen
+import dev.akkhor.reader.library.LibrarySearchField
 import dev.akkhor.reader.notes.NotesScreen
 import dev.akkhor.reader.onboarding.OnboardingFlow
 import dev.akkhor.reader.reader.ReaderScreen
@@ -104,7 +106,10 @@ fun AkkhorShell(
             return@AkTheme
         }
         var tab by rememberSaveable { mutableIntStateOf(0) }
-        BackHandler(enabled = tab != 0) { tab = 0 }
+        // L08: the search button turns into a field over the Library; null when closed.
+        var query by rememberSaveable { mutableStateOf<String?>(null) }
+        BackHandler(enabled = tab != 0 && query == null) { tab = 0 }
+        BackHandler(enabled = query != null) { query = null }
         val tabs = listOf(
             TabItem(stringResource(R.string.tab_library), AkIcons.Library),
             TabItem(stringResource(R.string.tab_archive), AkIcons.Archive),
@@ -120,13 +125,26 @@ fun AkkhorShell(
             GlassBackdrop(
                 modifier = Modifier.fillMaxSize(),
                 overlay = {
-                    TabBarRow(
+                    val q = query
+                    if (q != null) {
+                        LibrarySearchField(
+                            query = q,
+                            onQuery = { query = it },
+                            onClose = { query = null },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .imePadding(),
+                        )
+                    } else TabBarRow(
                         tabs = tabs,
                         selected = tab,
                         onSelect = { tab = it },
                         searchLabel = stringResource(R.string.search_label),
-                        // Search (L08) comes in A2.
-                        onSearch = {},
+                        onSearch = {
+                            tab = 0
+                            query = ""
+                        },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -136,7 +154,14 @@ fun AkkhorShell(
             ) {
                 Crossfade(targetState = tab, animationSpec = AkSprings.fade(), label = "tab") { t ->
                     when (t) {
-                        0 -> LibraryScreen(tabs[0].label, contentPadding, language, onOpenBook = { openBook = it.id })
+                        0 -> LibraryScreen(
+                            tabs[0].label,
+                            contentPadding,
+                            language,
+                            onOpenBook = { openBook = it.id },
+                            query = query,
+                            onQuery = { query = it },
+                        )
                         1 -> ArchiveScreen(tabs[1].label, contentPadding)
                         2 -> NotesScreen(tabs[2].label, contentPadding)
                         else -> SettingsScreen(
