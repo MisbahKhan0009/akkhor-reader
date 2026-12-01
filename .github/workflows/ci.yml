@@ -216,28 +216,33 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-35-x86_64-google_apis-v1
+          key: avd-34-x86_64-google_apis-pixel_6-v1
 
       - name: Emulator snapshot
         if: steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: echo "Emulator snapshot saved."
 
-      # The splash, the tabs, back, the engine version in Settings, Bangla,
+      # Android 14 on a Pixel 6 profile. The splash, the tabs, back, the
+      # engine version in Settings, Bangla,
       # Hindi, dark and light (scripts/smoke.py).
       - name: Smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true

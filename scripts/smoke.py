@@ -89,6 +89,18 @@ class Smoke:
             sh(f"input tap {x} {y}")
             time.sleep(2.5)
 
+    def wait_for(self, label, what, seconds=30):
+        """Waits until [label] is on screen; the cold start is slow on an emulator."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.find(label):
+                print(f"ok   {what}: '{label}'")
+                return True
+            time.sleep(1)
+        self.failures.append(f"{what}: '{label}' not on screen after {seconds} s")
+        print(f"FAIL {what}: '{label}' not on screen after {seconds} s")
+        return False
+
     def alive(self, what):
         pid = adb("shell", "pidof", PKG, check=False).decode().strip()
         if not pid:
@@ -102,13 +114,36 @@ def main():
     print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
     adb("install", "-r", apk)
     adb("logcat", "-c", check=False)
+    # The device log, kept whatever happens: its tail is printed on failure.
+    log = open(os.path.join(out, "logcat.txt"), "wb")
+    logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=log, stderr=subprocess.STDOUT)
+    try:
+        status = walk(s, engine_sha)
+    except Exception as e:  # noqa: BLE001 (report, then fail)
+        s.failures.append(f"stopped: {e}")
+        print(f"FAIL stopped: {e}")
+        status = 1
+    finally:
+        logcat.terminate()
+        log.close()
+    if status:
+        with open(os.path.join(out, "logcat.txt"), encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+        keep = [ln for ln in lines if PKG in ln or "AndroidRuntime" in ln or " F " in ln or "FATAL" in ln]
+        print("\nDevice log, lines about the app or fatal (last 80):")
+        print("\n".join(keep[-80:]))
+        print("\nDevice log, last 40 lines:")
+        print("\n".join(lines[-40:]))
+    return status
 
+
+def walk(s, engine_sha):
     # Dark, English (the emulator's language), cold start.
     sh("cmd uimode night yes")
-    sh(f"am start -n {PKG}/.MainActivity")
-    time.sleep(0.4)
+    sh(f"am start -W -n {PKG}/.MainActivity")
     s.shot("01-splash")
-    time.sleep(4)
+    s.wait_for("Your books will show here.", "cold start to the Library")
+    time.sleep(1)
     s.shot("02-library-dark")
     s.expect("Library", "large title and tab")
     s.expect("Your books will show here.", "library placeholder")

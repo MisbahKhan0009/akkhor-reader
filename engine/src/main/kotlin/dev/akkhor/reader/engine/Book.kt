@@ -346,7 +346,7 @@ class Book internal constructor(
         BookSearch(id, this)
     }
 
-    /** The next batch; null once the search is done (no error set). */
+    /** The next batch. The engine sets an error for a search it no longer has. */
     internal suspend fun searchNext(id: Long, max: Int): SearchBatch? = call {
         val json = Native.searchNext(id, max)
         when {
@@ -396,10 +396,18 @@ class BookSearch internal constructor(
     var isDone: Boolean = false
         private set
 
-    /** Up to [max] more hits; null once done. */
+    /** Up to [max] more hits; null once done or cancelled. */
     suspend fun next(max: Int = 20): SearchBatch? {
         if (isDone) return null
-        val batch = book.searchNext(id, max)
+        val batch = try {
+            book.searchNext(id, max)
+        } catch (e: EngineError) {
+            // The engine forgets a search once it is done or cancelled;
+            // asking again is an error. A cancel that raced this call
+            // just ends the search.
+            if (isDone) return null
+            throw e
+        }
         if (batch == null || batch.done) isDone = true
         return batch
     }
