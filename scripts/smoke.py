@@ -170,6 +170,8 @@ def main():
         status = walk(s, engine_sha)
         if status == 0 and release_apk:
             status = release(s, release_apk, engine_sha)
+        if status == 0:
+            status = dark(s)
     except Exception as e:  # noqa: BLE001 (report, then fail)
         s.fail(f"stopped: {e}")
         status = 1
@@ -220,8 +222,10 @@ def tiny_pdf():
 
 
 def walk(s, engine_sha):
-    # Dark, English (the emulator's language), cold start: onboarding.
-    sh("cmd uimode night yes")
+    # Light (the emulator's own mode), English, cold start: onboarding.
+    # The switch to dark comes last: the CI emulator has died during that
+    # display change, so everything else is checked before it.
+    sh("cmd uimode night no")
     sh(f"am start -W -n {PKG}/.MainActivity")
     s.shot("01-splash")
     s.wait_for("Continue", "cold start to the welcome screen (O02)")
@@ -236,7 +240,7 @@ def walk(s, engine_sha):
     s.tap("Open library", "open library")
     s.wait_for("akkhor-smoke", "the book's card in the Library", seconds=30)
     time.sleep(2)
-    s.shot("04-library-dark")
+    s.shot("04-library-light")
     s.expect("Library", "large title and tab")
     s.expect("TXT · New", "card label")
     s.wait_for("akkhor-pdf", "the PDF's card, its title from the file")
@@ -271,7 +275,7 @@ def walk(s, engine_sha):
         s.tap("Close", "close details")
 
     s.tap("Archive", "archive tab")
-    s.shot("05-archive-dark")
+    s.shot("05-archive-light")
     s.tap("Notes", "notes tab")
     s.expect("Highlights and notes will show here.", "notes placeholder")
     # Back on another tab returns to the Library.
@@ -281,7 +285,7 @@ def walk(s, engine_sha):
     s.alive("back")
 
     s.tap("Settings", "settings tab")
-    s.shot("06-settings-dark")
+    s.shot("06-settings-light")
     s.expect(engine_sha[:7], "engine loaded, its version in Settings")
 
     s.tap("বাংলা", "Bangla")
@@ -299,20 +303,6 @@ def walk(s, engine_sha):
     time.sleep(2)
     s.expect("Settings", "back in English")
 
-    # Light follows the phone: a fresh start with the phone in light mode.
-    # (Switching while the app is open relaunches it; the emulator has
-    # died during that display change, the app never did.)
-    sh(f"am force-stop {PKG}")
-    sh("cmd uimode night no")
-    time.sleep(4)
-    started = sh(f"am start -W -n {PKG}/.MainActivity")
-    print("Cold start with books (am start -W):", " ".join(ln.strip() for ln in started.splitlines() if "Time" in ln))
-    s.wait_for("akkhor-smoke", "start in light mode, onboarding done")
-    time.sleep(1)
-    s.shot("10-library-light")
-    s.tap("Settings", "settings tab, light")
-    s.shot("11-settings-light")
-    s.alive("light")
 
     # Start-up timings on this emulator (not the phone targets).
     timings = adb("logcat", "-d", "-s", "AkkhorTiming:I", check=False).decode(errors="replace")
@@ -332,6 +322,27 @@ def walk(s, engine_sha):
         print("\nSmoke test failed:\n- " + "\n- ".join(s.failures))
         return 1
     print("\nSmoke test passed.")
+    return 0
+
+
+def dark(s):
+    """Dark follows the phone: a fresh start with the phone in dark mode."""
+    print("\nDark mode")
+    sh(f"am force-stop {PKG}")
+    sh("cmd uimode night yes")
+    time.sleep(4)
+    started = sh(f"am start -W -n {PKG}/.MainActivity")
+    print("Cold start with books (am start -W):", " ".join(ln.strip() for ln in started.splitlines() if "Time" in ln))
+    s.wait_for("akkhor-smoke", "start in dark mode, onboarding done")
+    time.sleep(1)
+    s.shot("14-library-dark")
+    s.tap("Settings", "settings tab, dark")
+    s.shot("15-settings-dark")
+    s.alive("dark")
+    if s.failures:
+        print("\nSmoke test failed:\n- " + "\n- ".join(s.failures))
+        return 1
+    print("\nDark mode passed.")
     return 0
 
 

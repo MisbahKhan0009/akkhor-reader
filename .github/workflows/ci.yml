@@ -231,7 +231,8 @@ jobs:
       # Android 14 on a Pixel 6 profile, cold booted each time (no saved
       # snapshot: a restored one was the likeliest cause of the emulator
       # dying early). The splash, the tabs, back, the engine version in
-      # Settings, Bangla, Hindi, dark and light, then the release build
+      # Settings, Bangla, Hindi in light mode, the release build, then dark
+      # mode last, as the emulator has died at that display change
       # (scripts/smoke.py). When the emulator was gone at the first failed
       # check, and only then, the test runs once more on a fresh one.
       - name: Smoke test
