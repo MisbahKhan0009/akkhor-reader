@@ -108,6 +108,8 @@ fun AkkhorShell(
         var tab by rememberSaveable { mutableIntStateOf(0) }
         // L08: the search button turns into a field over the Library; null when closed.
         var query by rememberSaveable { mutableStateOf<String?>(null) }
+        // A Library sheet covers the bottom; the tab bar steps aside meanwhile.
+        var sheetOpen by remember { mutableStateOf(false) }
         BackHandler(enabled = tab != 0 && query == null) { tab = 0 }
         BackHandler(enabled = query != null) { query = null }
         val tabs = listOf(
@@ -126,7 +128,9 @@ fun AkkhorShell(
                 modifier = Modifier.fillMaxSize(),
                 overlay = {
                     val q = query
-                    if (q != null) {
+                    if (sheetOpen && tab == 0) {
+                        // Nothing: the sheet has the bottom of the screen.
+                    } else if (q != null) {
                         LibrarySearchField(
                             query = q,
                             onQuery = { query = it },
@@ -161,6 +165,7 @@ fun AkkhorShell(
                             onOpenBook = { openBook = it.id },
                             query = query,
                             onQuery = { query = it },
+                            onSheet = { sheetOpen = it },
                         )
                         1 -> ArchiveScreen(tabs[1].label, contentPadding)
                         2 -> NotesScreen(tabs[2].label, contentPadding)

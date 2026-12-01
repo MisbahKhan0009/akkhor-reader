@@ -1,5 +1,6 @@
 package dev.akkhor.reader.library
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -91,6 +92,7 @@ import kotlinx.coroutines.launch
  * [language] is the interface language (digits follow it). With a
  * [query] (L08, L09) it shows recent searches, then the titles and
  * authors that match on every keystroke; [onQuery] runs a recent search.
+ * [onSheet] says when a sheet covers the bottom (the tab bar hides).
  */
 @Composable
 fun LibraryScreen(
@@ -100,6 +102,7 @@ fun LibraryScreen(
     onOpenBook: (BookEntity) -> Unit,
     query: String? = null,
     onQuery: (String) -> Unit = {},
+    onSheet: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val db = remember(context) { AkkhorDatabase.get(context) }
@@ -144,6 +147,14 @@ fun LibraryScreen(
     val finishedText = stringResource(R.string.toast_finished)
     val unreadText = stringResource(R.string.toast_unread)
 
+    // A sheet (L06, X01, X03) covers the bottom of the screen: the shell
+    // hides the tab bar while one is open.
+    val sheetOpen = detailsFor != null || blockedFor != null
+    LaunchedEffect(sheetOpen) { onSheet(sheetOpen) }
+    BackHandler(enabled = sheetOpen) {
+        detailsFor = null
+        blockedFor = null
+    }
     val gridState = rememberLazyGridState()
     val list = settings.layout == LibraryLayout.LIST
     val scrolled by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
