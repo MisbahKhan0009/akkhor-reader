@@ -179,12 +179,18 @@ def walk(s, engine_sha):
     time.sleep(2)
     s.expect("Settings", "back in English")
 
-    # Light follows the phone.
+    # Light follows the phone: a fresh start with the phone in light mode.
+    # (Switching while the app is open relaunches it; the emulator has
+    # died during that display change, the app never did.)
+    sh(f"am force-stop {PKG}")
     sh("cmd uimode night no")
-    time.sleep(3)
-    s.shot("08-settings-light")
-    s.tap("Library", "library tab, light")
-    s.shot("09-library-light")
+    time.sleep(4)
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    s.wait_for("Your books will show here.", "start in light mode")
+    time.sleep(1)
+    s.shot("08-library-light")
+    s.tap("Settings", "settings tab, light")
+    s.shot("09-settings-light")
     s.alive("light")
 
     crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
