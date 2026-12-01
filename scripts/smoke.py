@@ -8,7 +8,9 @@ crashed. Screens are found through the accessibility tree (uiautomator),
 so the test also checks that TalkBack sees the labels.
 
 Usage: smoke.py APK OUT_DIR ENGINE_SHA
-Screenshots go to OUT_DIR as PNG files.
+Screenshots go to OUT_DIR as PNG files. When the emulator itself goes
+away mid-test (it does on CI, the app is not involved), OUT_DIR gets an
+EMULATOR_LOST file so the workflow can try once more on a fresh one.
 """
 import os
 import re
@@ -123,9 +125,17 @@ class Smoke:
             print(f"FAIL {what}: the app is not running")
 
 
+def device_present():
+    r = subprocess.run(["adb", "get-state"], capture_output=True, check=False)
+    return r.returncode == 0 and r.stdout.strip() == b"device"
+
+
 def main():
     apk, out, engine_sha = sys.argv[1], sys.argv[2], sys.argv[3]
     s = Smoke(out)
+    lost = os.path.join(out, "EMULATOR_LOST")
+    if os.path.exists(lost):
+        os.remove(lost)
     print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
     adb("install", "-r", apk)
     # The emulator's own launcher is slow on CI and raises "isn't
@@ -145,6 +155,9 @@ def main():
     finally:
         logcat.terminate()
         log.close()
+    if status and not device_present():
+        print("\nThe emulator went away during the test (not an app crash).")
+        open(lost, "w").close()
     if status:
         with open(os.path.join(out, "logcat.txt"), encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()

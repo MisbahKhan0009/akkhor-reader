@@ -233,9 +233,12 @@ jobs:
           script: echo "Emulator snapshot saved."
 
       # Android 14 on a Pixel 6 profile. The splash, the tabs, back, the
-      # engine version in Settings, Bangla,
-      # Hindi, dark and light (scripts/smoke.py).
+      # engine version in Settings, Bangla, Hindi, dark and light
+      # (scripts/smoke.py). The CI emulator sometimes dies during a display
+      # change; then, and only then, the test runs once more on a fresh one.
       - name: Smoke test
+        id: smoke
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -247,6 +250,30 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: python3 -I scripts/smoke.py smoke-apk/app-x86_64-debug.apk screens "$(cat engine.lock)"
+
+      - name: Smoke test again (the emulator went away)
+        id: retry
+        if: steps.smoke.outcome == 'failure' && hashFiles('screens/EMULATOR_LOST') != ''
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 -I scripts/smoke.py smoke-apk/app-x86_64-debug.apk screens "$(cat engine.lock)"
+
+      - name: Smoke result
+        run: |
+          echo "first: ${{ steps.smoke.outcome }}, again: ${{ steps.retry.outcome }}"
+          if [ "${{ steps.smoke.outcome }}" != success ] && [ "${{ steps.retry.outcome }}" != success ]; then
+            echo "The smoke test failed."
+            exit 1
+          fi
 
       # Small copies of the screenshots in the log, so they can be read
       # where artifacts cannot be downloaded.
