@@ -16,9 +16,9 @@ import java.io.File
 
 /** Where covers live: `files/covers/<fingerprint>.webp`. */
 object Covers {
-    /** Twice the grid card (about 104 x 156 dp at xxhdpi): sharp, still small. */
-    const val WIDTH = 312
-    const val HEIGHT = 468
+    /** Twice the L01 grid card (167 x 250 dp), in pixels: sharp on most phones, still small. */
+    const val WIDTH = 334
+    const val HEIGHT = 501
 
     /** Stored in cover_file when the book has no cover: the card is drawn from the title. */
     const val NONE = ""

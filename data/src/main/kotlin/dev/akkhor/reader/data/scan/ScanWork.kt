@@ -248,3 +248,45 @@ object Scans {
             )
         }
 }
+
+/** Folders the user chose (SAF trees) and books opened from Files. */
+object ChosenFolders {
+    /**
+     * Keeps read access to [tree] across restarts, stores it as a chosen
+     * folder and makes chosen folders the scan scope.
+     */
+    suspend fun add(context: Context, tree: Uri) {
+        context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        val label = id.substringAfterLast(':').ifEmpty { id }
+        AkkhorDatabase.get(context).folders().upsert(listOf(FolderEntity(path = tree.toString(), label = label, chosenByUser = true)))
+        Settings(context).setScope(ScanScope.FOLDERS)
+    }
+
+    /**
+     * A book opened from Files (L07 "+"): keeps read access, adds it to the
+     * library, and returns its row id. Covers follow.
+     */
+    suspend fun addDocument(context: Context, uri: Uri): Long? {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "book"
+        var size = 0L
+        var mtime = 0L
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { i -> c.getString(i)?.let { name = it } }
+                c.getColumnIndex(android.provider.OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+                c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED).takeIf { it >= 0 && !c.isNull(it) }?.let { mtime = c.getLong(it) }
+            }
+        }
+        val format = ScanRules.formatOf(name) ?: "pdf"
+        val file = FoundFile(path = uri.toString(), name = name, folder = "Files", folderKey = "files", extFormat = format, size = size, mtime = mtime)
+        val db = AkkhorDatabase.get(context)
+        db.books().byPath(file.path)?.let { return it.id }
+        Scanner(RoomScanStore(db), EngineInspector(context)).scan(sequenceOf(file), full = false)
+        startCoversAfter(context)
+        return db.books().byPath(file.path)?.id
+    }
+
+    private fun startCoversAfter(context: Context) = Scans.startCovers(context)
+}

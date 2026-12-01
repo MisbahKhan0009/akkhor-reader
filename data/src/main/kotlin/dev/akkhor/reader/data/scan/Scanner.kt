@@ -143,7 +143,8 @@ class Scanner(
             missing = gone.size
         }
         val scannedAt = now()
-        store.saveFolders(folders.map { (key, v) -> FolderEntity(path = key, label = v.first, bookCount = v.second, lastScan = scannedAt) })
+        // Only a full scan knows every folder; a single added file leaves them alone.
+        if (full) store.saveFolders(folders.map { (key, v) -> FolderEntity(path = key, label = v.first, bookCount = v.second, lastScan = scannedAt) })
         onProgress(ScanProgress(books, folders.size, done = true))
         return ScanResult(
             books = books,
