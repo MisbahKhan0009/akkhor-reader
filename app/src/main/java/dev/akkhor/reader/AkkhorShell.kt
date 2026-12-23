@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,21 +94,24 @@ fun AkkhorShell(
             if (markShown) SplashExit(onDone = { markShown = false })
             return@AkTheme
         }
-        // A book opened from the Library; the reader comes in A3.
+        // The book being read; kept across a rotation and a killed process (the reader opens it at its saved place).
         var openBook by rememberSaveable { mutableStateOf<Long?>(null) }
-        if (openBook != null) {
-            BackHandler { openBook = null }
-            ReaderScreen(
-                previousLabel = stringResource(R.string.previous_page),
-                nextLabel = stringResource(R.string.next_page),
-                onPrevious = {},
-                onNext = {},
-            )
-            return@AkTheme
-        }
+        // The rest of the shell as it was when a book opened: its tab, an
+        // open search, how far the Library was scrolled.
+        val home = rememberSaveableStateHolder()
         var tab by rememberSaveable { mutableIntStateOf(0) }
         // L08: the search button turns into a field over the Library; null when closed.
         var query by rememberSaveable { mutableStateOf<String?>(null) }
+        var markShown by remember { mutableStateOf(showSplashMark) }
+        openBook?.let { id ->
+            ReaderScreen(
+                bookId = id,
+                language = language,
+                onClose = { openBook = null },
+                onOpenBook = { openBook = it },
+            )
+            return@AkTheme
+        }
         // A Library sheet covers the bottom; the tab bar steps aside meanwhile.
         var sheetOpen by remember { mutableStateOf(false) }
         BackHandler(enabled = tab != 0 && query == null) { tab = 0 }
@@ -123,67 +127,68 @@ fun AkkhorShell(
         val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val contentPadding = PaddingValues(bottom = nav + 86.dp)
 
-        Box(Modifier.fillMaxSize()) {
-            GlassBackdrop(
-                modifier = Modifier.fillMaxSize(),
-                overlay = {
-                    val q = query
-                    if (sheetOpen && tab == 0) {
-                        // Nothing: the sheet has the bottom of the screen.
-                    } else if (q != null) {
-                        LibrarySearchField(
-                            query = q,
-                            onQuery = { query = it },
-                            onClose = { query = null },
+        home.SaveableStateProvider("home") {
+            Box(Modifier.fillMaxSize()) {
+                GlassBackdrop(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {
+                        val q = query
+                        if (sheetOpen && tab == 0) {
+                            // Nothing: the sheet has the bottom of the screen.
+                        } else if (q != null) {
+                            LibrarySearchField(
+                                query = q,
+                                onQuery = { query = it },
+                                onClose = { query = null },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .imePadding(),
+                            )
+                        } else TabBarRow(
+                            tabs = tabs,
+                            selected = tab,
+                            onSelect = { tab = it },
+                            searchLabel = stringResource(R.string.search_label),
+                            onSearch = {
+                                tab = 0
+                                query = ""
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .imePadding(),
+                                .fillMaxWidth()
+                                .navigationBarsPadding(),
                         )
-                    } else TabBarRow(
-                        tabs = tabs,
-                        selected = tab,
-                        onSelect = { tab = it },
-                        searchLabel = stringResource(R.string.search_label),
-                        onSearch = {
-                            tab = 0
-                            query = ""
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding(),
-                    )
-                },
-            ) {
-                Crossfade(targetState = tab, animationSpec = AkSprings.fade(), label = "tab") { t ->
-                    when (t) {
-                        0 -> LibraryScreen(
-                            tabs[0].label,
-                            contentPadding,
-                            language,
-                            onOpenBook = { openBook = it.id },
-                            query = query,
-                            onQuery = { query = it },
-                            onSheet = { sheetOpen = it },
-                        )
-                        1 -> ArchiveScreen(tabs[1].label, contentPadding)
-                        2 -> NotesScreen(tabs[2].label, contentPadding)
-                        else -> SettingsScreen(
-                            title = tabs[3].label,
-                            contentPadding = contentPadding,
-                            language = language,
-                            languages = AppLanguage.supported,
-                            onLanguage = onLanguage,
-                            appVersion = BuildConfig.VERSION_NAME,
-                            engineVersion = (engine as? EngineStatus.Ready)?.version,
-                            engineChecked = engine != null,
-                        )
+                    },
+                ) {
+                    Crossfade(targetState = tab, animationSpec = AkSprings.fade(), label = "tab") { t ->
+                        when (t) {
+                            0 -> LibraryScreen(
+                                tabs[0].label,
+                                contentPadding,
+                                language,
+                                onOpenBook = { openBook = it.id },
+                                query = query,
+                                onQuery = { query = it },
+                                onSheet = { sheetOpen = it },
+                            )
+                            1 -> ArchiveScreen(tabs[1].label, contentPadding)
+                            2 -> NotesScreen(tabs[2].label, contentPadding)
+                            else -> SettingsScreen(
+                                title = tabs[3].label,
+                                contentPadding = contentPadding,
+                                language = language,
+                                languages = AppLanguage.supported,
+                                onLanguage = onLanguage,
+                                appVersion = BuildConfig.VERSION_NAME,
+                                engineVersion = (engine as? EngineStatus.Ready)?.version,
+                                engineChecked = engine != null,
+                            )
+                        }
                     }
                 }
+                if (markShown) SplashExit(onDone = { markShown = false })
             }
-            var markShown by remember { mutableStateOf(showSplashMark) }
-            if (markShown) SplashExit(onDone = { markShown = false })
         }
     }
 }
