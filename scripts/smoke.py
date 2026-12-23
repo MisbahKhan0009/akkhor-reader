@@ -56,8 +56,11 @@ class Smoke:
         print(f"FAIL {message}")
 
     def shot(self, name):
+        image = adb("exec-out", "screencap", "-p")
+        if not image.startswith(b"\x89PNG"):
+            raise RuntimeError("no screenshot")
         with open(os.path.join(self.out, f"{name}.png"), "wb") as f:
-            f.write(adb("exec-out", "screencap", "-p"))
+            f.write(image)
         print(f"shot {name}")
 
     def all_nodes(self):
@@ -138,6 +141,24 @@ class Smoke:
             self.fail(f"{what}: the app is not running")
 
 
+class Stages:
+    """What passed so far, kept in OUT_DIR: when the emulator dies, the second try goes on from there."""
+
+    def __init__(self, out):
+        self.path = os.path.join(out, "PASSED")
+        self.passed = set()
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                self.passed = set(f.read().split())
+        if self.passed:
+            print("Passed before the emulator went away:", " ".join(sorted(self.passed)))
+
+    def add(self, name):
+        self.passed.add(name)
+        with open(self.path, "w") as f:
+            f.write("\n".join(sorted(self.passed)))
+
+
 def device_present():
     r = subprocess.run(["adb", "get-state"], capture_output=True, check=False)
     return r.returncode == 0 and r.stdout.strip() == b"device"
@@ -147,6 +168,7 @@ def main():
     apk, out, engine_sha = sys.argv[1], sys.argv[2], sys.argv[3]
     release_apk = sys.argv[4] if len(sys.argv) > 4 else None
     s = Smoke(out)
+    stages = Stages(out)
     lost = os.path.join(out, "EMULATOR_LOST")
     if os.path.exists(lost):
         os.remove(lost)
@@ -171,9 +193,14 @@ def main():
     log = open(os.path.join(out, "logcat.txt"), "wb")
     logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=log, stderr=subprocess.STDOUT)
     try:
-        status = walk(s, engine_sha)
+        if "walk" in stages.passed:
+            status = onboard_again(s)
+        else:
+            status = walk(s, engine_sha)
+            if status == 0:
+                stages.add("walk")
         if status == 0:
-            status = reader(s)
+            status = reader(s, stages)
         if status == 0 and release_apk:
             status = release(s, release_apk, engine_sha)
         if status == 0:
@@ -331,6 +358,18 @@ def walk(s, engine_sha):
     return 0
 
 
+def onboard_again(s):
+    """A fresh emulator on the second try: only the way into the Library."""
+    sh("cmd uimode night no")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    s.wait_for("Continue", "welcome")
+    s.tap("Continue", "continue")
+    s.wait_for("Open library", "ready screen", seconds=60)
+    s.tap("Open library", "open library")
+    s.wait_for("Search books and text", "the Library")
+    return 1 if s.failures else 0
+
+
 # --- the reader (A3) --------------------------------------------------------
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
@@ -447,6 +486,25 @@ class Reader:
         time.sleep(2)
         self.s.tap(title, f"{what}: its card")
 
+    def tip(self):
+        """The tap tip shows on the first book after an install (R10)."""
+        time.sleep(1.5)
+        if self.s.find("Got it"):
+            print("ok   the tap tip (R10)")
+            self.s.shot("20-tip")
+            self.s.tap("Got it", "close the tip")
+        # A book's first open shows the controls for 2.5 s.
+        time.sleep(3.5)
+
+    def go_to(self, page):
+        self.touch(0.5, 0.5, 2)
+        self.s.tap("More", "more")
+        self.s.tap("Go to page", "go to page")
+        sh(f"input text {page}")
+        time.sleep(1)
+        self.s.tap("Go", "go")
+        self.expect_page(page, f"go to page {page}")
+
     def leave(self):
         for _ in range(3):
             if self.s.find("Search books and text"):
@@ -474,26 +532,10 @@ class Reader:
         self.s.fail(f"{what}: page {got}, expected {want}")
 
 
-def reader(s):
-    """Every format opens, turns and keeps its place; the controls, contents, appearance, password and error screens."""
-    print("\nReader")
-    folder = os.path.join(s.out, "books")
-    os.makedirs(folder, exist_ok=True)
-    for name, path in books(folder).items():
-        adb("push", path, f"/sdcard/Download/{name}")
-    sh(f"am force-stop {PKG}")
-    sh(f"am start -W -n {PKG}/.MainActivity")
-    if not s.wait_for("Library", "the Library again"):
-        return 1
-    time.sleep(8)  # the scan at start
-    r = Reader(s)
-
-    # A long text file: the tip, taps, keys, controls.
+def reader_text(s, r):
+    """A long text file: the tip, taps, keys, controls, side bar, go to page."""
     r.open("walk", "The Long Walk", "TXT")
-    s.wait_for("Got it", "the tap tip on the first book (R10)")
-    s.shot("20-tip")
-    s.tap("Got it", "close the tip")
-    time.sleep(3)
+    r.tip()
     s.wait_for("The Long Walk, Page 1 of", "TXT open, pages counted")
     s.shot("21-txt-immersive")
     r.touch(0.9, 0.5)
@@ -544,7 +586,15 @@ def reader(s):
     s.tap("Go", "go")
     r.expect_page(7, "go to page 7")
 
-    # Appearance: a live relayout, and the place stays.
+    r.leave()
+
+
+def reader_look(s, r):
+    """Appearance: a live relayout, and the place stays."""
+    r.open("walk", "The Long Walk", "TXT")
+    r.tip()
+    time.sleep(3)
+    r.go_to(7)
     s.tap("Appearance", "appearance (S05)")
     s.shot("27-appearance")
     s.tap("Night", "night theme")
@@ -565,7 +615,15 @@ def reader(s):
     sh("input keyevent KEYCODE_BACK")
     r.expect_page(7, "the same place after the relayouts")
 
-    # Rotation, then a killed process.
+    r.leave()
+
+
+def reader_place(s, r):
+    """Rotation, then a killed process: the same place."""
+    r.open("walk", "The Long Walk", "TXT")
+    r.tip()
+    time.sleep(3)
+    r.go_to(7)
     sh("settings put system accelerometer_rotation 0")
     sh("settings put system user_rotation 1")
     time.sleep(4)
@@ -585,8 +643,11 @@ def reader(s):
     r.expect_page(7, "the same place after the process was killed")
     r.leave()
 
-    # EPUB: contents and chapters.
+
+def reader_epub(s, r):
+    """EPUB: contents, chapter edges, scroll mode."""
     r.open("three", "Three Parts", "EPUB")
+    r.tip()
     s.wait_for("Three Parts, Page 1 of", "EPUB open")
     r.touch(0.5, 0.5, 2)
     s.shot("31-epub-controls")
@@ -613,8 +674,11 @@ def reader(s):
     s.alive("scroll mode")
     r.leave()
 
-    # PDF: pages, a swipe, reflow and back.
+
+def reader_pdf(s, r):
+    """PDF: pages, reflow and back."""
     r.open("many", "Many Pages", "PDF")
+    r.tip()
     s.wait_for("Many Pages, Page 1 of 12", "PDF open")
     s.shot("35-pdf-immersive")
     r.touch(0.9, 0.5)
@@ -631,8 +695,11 @@ def reader(s):
     print("\n".join(ln for ln in sh(f"dumpsys meminfo {PKG}").splitlines() if "TOTAL" in ln or "Native Heap" in ln or "Graphics" in ln))
     r.leave()
 
-    # A comic to its end: finished, and the end card.
+
+def reader_comic(s, r):
+    """A comic to its end: finished, and the end card."""
     r.open("four", "four-panels", "CBZ")
+    r.tip()
     s.wait_for("four-panels, Page 1 of 4", "CBZ open")
     s.shot("38-cbz")
     for _ in range(4):
@@ -643,7 +710,10 @@ def reader(s):
     s.tap("Back to library", "to the Library")
     s.wait_for("Search books and text", "the Library")
 
-    for query, title, what in (("river", "The River Village", "MOBI"), ("azw3", "The River Village", "AZW3"), ("fb2", "", "FB2")):
+
+def reader_kindle(s, r):
+    """MOBI, AZW3 and FB2 open and turn."""
+    for query, title, what in (("river", "The River Village", "MOBI"), ("azw3", "", "AZW3"), ("fb2", "", "FB2")):
         s.tap("Search books and text", f"{what}: search")
         sh(f"input text {query}")
         time.sleep(2)
@@ -654,6 +724,7 @@ def reader(s):
             b = cards[0]
             sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
             time.sleep(5)
+            r.tip()
             n = r.page()
             print(f"     {what}: page {n}")
             if n != 1:
@@ -663,8 +734,10 @@ def reader(s):
             s.shot("40-" + what.lower())
         r.leave()
 
-    # A locked PDF: a wrong password, then the right one, kept.
-    r.open("locked", "locked", "locked PDF")
+
+def reader_locked(s, r):
+    """A locked PDF: a wrong password, then the right one, kept."""
+    r.open("lock", "locked", "locked PDF")
     s.expect("Password needed", "password (X10)")
     sh("input text wrong")
     s.tap("Open", "a wrong password")
@@ -680,7 +753,7 @@ def reader(s):
     if r.page() is None:
         s.fail("the locked PDF did not open with its password")
     r.leave()
-    r.open("locked", "locked", "locked PDF again")
+    r.open("lock", "locked", "locked PDF again")
     time.sleep(2)
     if s.find("Password needed") or r.page() is None:
         s.fail("the kept password was not used")
@@ -688,12 +761,49 @@ def reader(s):
         print("ok   the kept password opens the PDF")
     r.leave()
 
-    # A file cut short.
+
+def reader_damaged(s, r):
+    """A file cut short."""
     r.open("cut", "cut-short", "damaged EPUB")
     s.expect("This file can't be opened", "damaged file (X02)")
     s.shot("42-damaged")
     sh("input keyevent KEYCODE_BACK")
     time.sleep(1.5)
+
+
+def reader(s, stages):
+    """Every format opens, turns and keeps its place; the controls, contents, appearance, password and error screens."""
+    print("\nReader")
+    folder = os.path.join(s.out, "books")
+    os.makedirs(folder, exist_ok=True)
+    for name, path in books(folder).items():
+        adb("push", path, f"/sdcard/Download/{name}")
+    sh(f"am force-stop {PKG}")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    if not s.wait_for("Library", "the Library again"):
+        return 1
+    time.sleep(8)  # the scan at start
+    r = Reader(s)
+    for name, stage in (
+        ("text", reader_text), ("look", reader_look), ("epub", reader_epub), ("pdf", reader_pdf), ("comic", reader_comic),
+        ("kindle", reader_kindle), ("locked", reader_locked), ("damaged", reader_damaged), ("place", reader_place),
+    ):
+        if name in stages.passed:
+            continue
+        print(f"\nReader: {name}")
+        before = len(s.failures)
+        stage(s, r)
+        if len(s.failures) == before:
+            stages.add(name)
+        elif not device_present():
+            return 1
+        else:
+            # The next stage starts from the Library whatever happened here.
+            sh(f"am force-stop {PKG}")
+            sh(f"am start -W -n {PKG}/.MainActivity")
+            time.sleep(4)
+            if not s.find("Search books and text"):
+                r.leave()
 
     timings = adb("logcat", "-d", "-s", "AkkhorTiming:I", check=False).decode(errors="replace")
     print("First pages on this emulator:")

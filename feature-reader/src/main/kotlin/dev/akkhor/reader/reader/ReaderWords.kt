@@ -47,7 +47,7 @@ internal class ReaderWords(private val text: (Int, Array<Any>) -> String, privat
     fun subtitle(session: ReaderSession, ref: ScreenRef, progress: Double): String {
         val chapter = session.chapters.chapterAt(progress)?.title?.takeIf { it.isNotEmpty() && it != session.row?.displayTitle }
         val end = if (chapter == null) 1.0 else session.chapters.endOf(progress)
-        val left = if (session.pageView) null else minutesLeft(progress, end, session.row?.lengthChars)
+        val left = if (session.pageView) null else minutesLeft(progress, end, session.characters)
         val first = chapter ?: place(session, ref, progress)
         return if (left == null) first else first + " · " + text(R.string.minutes_left, arrayOf(number(left)))
     }

@@ -143,6 +143,10 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     var count by mutableStateOf<LayoutCount?>(null)
         private set
 
+    /** About how many characters the book has, for "6 min left"; null until measured. */
+    var characters by mutableStateOf<Int?>(null)
+        private set
+
     /** The end card is up (R11). */
     var ended by mutableStateOf(false)
         private set
@@ -550,6 +554,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
             }
             try {
                 if (chapters.all.isEmpty()) chapters = Chapters(readContents(second))
+                if (characters == null) characters = measure(second)
                 val entries = chapters.all
                 val stored = row?.takeIf { it.layoutKey == key }?.screenCounts
                 val done = LayoutCount.decode(stored, all, entries.size) ?: countAll(second, all, f, with, entries)
@@ -563,6 +568,16 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
                 withContext(NonCancellable) { second.close() }
             }
         }
+    }
+
+    /** Progress runs with the text, so three hundredths of the book say how long it is. */
+    private suspend fun measure(from: Book): Int? {
+        var found = 0
+        for (at in listOf(0.2, 0.5, 0.8)) {
+            val text = attempt { from.textOfRange(from.locatorAtProgress(at), from.locatorAtProgress(at + 0.01)) } ?: return null
+            found += text.length
+        }
+        return found * 100 / 3
     }
 
     private suspend fun readContents(from: Book): List<Chapter> =
