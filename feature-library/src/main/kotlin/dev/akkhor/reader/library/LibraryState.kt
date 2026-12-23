@@ -74,8 +74,8 @@ internal class LibraryMaker {
         val before = last
         val old = view
         val sameBooks = before != null && before.books === input.books
-        val sameShelves = sameBooks && before!!.shelves == input.shelves && before.links == input.links
-        val sameSort = sameBooks && before!!.sort == input.sort
+        val sameShelves = sameBooks && before.shelves == input.shelves && before.links == input.links
+        val sameSort = sameBooks && before.sort == input.sort
         if (!sameBooks) indexed = index.update(input.books)
         if (!sameSort) {
             sorted = LibraryLogic.sort(indexed, input.sort)
@@ -104,12 +104,12 @@ internal class LibraryMaker {
         }
 
         val rule = LibraryLogic.shelfRule(input.filter.shelfId, shelves, booksOf)
-        val sameList = sameShelves && sameSort && before!!.filter == input.filter
+        val sameList = sameShelves && sameSort && before.filter == input.filter
         val shown = if (sameList) old!!.shown else LibraryLogic.filter(sorted, input.filter, rule).map { it.book }
         val counts = if (sameList) old!!.counts else LibraryLogic.counts(indexed, input.filter, rule)
         val found = when {
             input.query.isNullOrBlank() -> emptyList()
-            sameBooks && before!!.query == input.query -> old!!.found
+            sameBooks && before.query == input.query -> old!!.found
             else -> LibraryLogic.search(indexed, input.query).map { it.book }
         }
         last = input
