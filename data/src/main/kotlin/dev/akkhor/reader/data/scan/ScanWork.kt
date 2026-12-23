@@ -38,6 +38,9 @@ class RoomScanStore(private val db: AkkhorDatabase) : ScanStore {
     override suspend fun get(id: Long): BookEntity? = db.books().get(id)
     override suspend fun write(inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>) =
         db.books().writeBatch(inserts, updates, contentChanged)
+    override suspend fun writeMoves(leaving: Collection<Long>, inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>) =
+        db.books().writeMoves(leaving, inserts, updates, contentChanged)
+    override suspend fun copyShelves(from: Long, to: Long) = db.books().copyShelves(from, to)
     override suspend fun setMissing(ids: List<Long>, missing: Boolean) = db.books().setMissing(ids, missing)
     override suspend fun bringBack(id: Long) = db.books().bringBack(id)
     override suspend fun byPath(path: String): Long? = db.books().byPath(path)?.id
@@ -247,6 +250,10 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // The device is the scope but the access is gone: its books stay as
         // they are, and one also found in a chosen folder moves there.
         if (settings.scope == ScanScope.DEVICE && !device) unlisted.allFiles()
+        // The phone's own storage may not answer for a moment (starting up, plugged in as a drive).
+        @Suppress("DEPRECATION")
+        val main = Environment.getExternalStorageDirectory()
+        if (!main.isDirectory) unlisted.folder(main.path)
         val granted = StorageAccess.grantedTrees(context)
         val (open, closed) = db.folders().chosen().map { it.path }.partition { it in granted }
         closed.forEach { unlisted.tree(it) }

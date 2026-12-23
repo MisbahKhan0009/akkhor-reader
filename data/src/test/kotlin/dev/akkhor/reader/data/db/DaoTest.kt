@@ -3,6 +3,8 @@ package dev.akkhor.reader.data.db
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import dev.akkhor.reader.data.passwords.PasswordStore
+import dev.akkhor.reader.data.passwords.SealedPassword
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -145,12 +147,34 @@ class DaoTest {
 
     @Test
     fun passwordsAreKeptByContent() = runTest {
-        val dao = db.passwords()
-        dao.put(PasswordEntity("f1", byteArrayOf(1), byteArrayOf(2, 3)))
-        dao.put(PasswordEntity("f1", byteArrayOf(4), byteArrayOf(5)))
-        assertEquals(4.toByte(), dao.get("f1")!!.iv[0])
-        dao.delete("f1")
-        assertNull(dao.get("f1"))
+        val store = PasswordStore(ApplicationProvider.getApplicationContext())
+        store.put("f1", SealedPassword(byteArrayOf(1), byteArrayOf(2, 3)))
+        store.put("f1", SealedPassword(byteArrayOf(4), byteArrayOf(5)))
+        assertEquals(4.toByte(), store.get("f1")!!.iv[0])
+        assertEquals(5.toByte(), store.get("f1")!!.data[0])
+        store.delete("f1")
+        assertNull(store.get("f1"))
+    }
+
+    @Test
+    fun booksTradePathsInOneStep() = runTest {
+        val books = db.books()
+        val a = add("/a.pdf", "fa")
+        val b = add("/b.pdf", "fb")
+        books.writeMoves(
+            listOf(a.id, b.id),
+            listOf(book("/b.pdf", fp = "fc")),
+            listOf(fileOf(a).copy(path = "/c.pdf"), fileOf(b).copy(path = "/a.pdf")),
+            emptyList(),
+        )
+        assertEquals("/c.pdf", books.get(a.id)!!.path)
+        assertEquals("/a.pdf", books.get(b.id)!!.path)
+        assertEquals("fc", books.byPath("/b.pdf")!!.fingerprint)
+        assertEquals(3, books.count())
+        val s = db.shelves().create("S")
+        db.shelves().link(listOf(BookShelfEntity(a.id, s)))
+        books.copyShelves(a.id, b.id)
+        assertEquals(2, db.shelves().rowsOf(s).size)
     }
 
     @Test
@@ -186,7 +210,6 @@ class DaoTest {
         val a = now.books().byPath("/a.pdf")!!
         assertEquals(0.25, a.progress, 0.0)
         assertNull(a.appearance)
-        assertNull(now.passwords().get("none"))
         now.close()
         context.deleteDatabase(name)
     }
@@ -229,10 +252,12 @@ class DaoTest {
         val before = books.getAll(listOf(a.id))
         books.setStatus(listOf(a.id), BookStatus.NEW, null)
         assertEquals(0.0, books.get(a.id)!!.progress, 0.0)
+        assertNull("unread starts from the beginning", books.get(a.id)!!.locator)
         // A cover made while the Undo shows is not lost with it.
         books.setCover(a.id, null, "c.webp", null)
         books.restoreStatus(before)
         assertEquals("c.webp", books.get(a.id)!!.coverFile)
+        assertEquals("p", books.get(a.id)!!.locator)
         assertEquals(0.5, books.get(a.id)!!.progress, 0.0)
         assertEquals(BookStatus.READING, books.get(a.id)!!.status)
         books.setStatus(listOf(a.id), BookStatus.FINISHED, 99)
@@ -301,7 +326,7 @@ class DaoTest {
         val schema = File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/2.json")
         assertTrue("schema not found at ${schema.absolutePath}", schema.isFile)
         val text = schema.readText()
-        for (table in listOf("book", "shelf", "book_shelf", "folder", "recent_search", "password")) {
+        for (table in listOf("book", "shelf", "book_shelf", "folder", "recent_search")) {
             assertTrue("table $table", text.contains("\"tableName\": \"$table\""))
         }
     }
