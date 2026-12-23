@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Kept PDF passwords and covers stay on this phone. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="passwords.xml" />
+    <exclude domain="file" path="covers/" />
+</full-backup-content>

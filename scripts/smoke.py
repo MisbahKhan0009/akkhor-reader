@@ -292,6 +292,15 @@ def walk(s, engine_sha):
     s.expect("Search books and text", "search button label")
     s.alive("cold start")
 
+    # The "+" (L01): a file or a folder by hand. The system's picker stays closed.
+    s.tap("Add books", "add button")
+    s.expect("Open a file", "add menu: a file")
+    s.expect("Add a folder", "add menu: a folder")
+    s.shot("04a-add-menu")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1.5)
+    s.expect("akkhor-smoke", "back closes the add menu only")
+
     # Choosing books (L05) and a new shelf for them (L11).
     if s.long_press("akkhor-smoke", "book menu, to select"):
         s.tap("Select", "book menu: select")

@@ -132,4 +132,11 @@
         <item quantity="one">Will be added</item>
         <item quantity="other">All %s will be added</item>
     </plurals>
+    <string name="add_books">Add books</string>
+    <string name="add_folder">Add a folder</string>
+    <string name="toast_added">Added to library</string>
+    <string name="toast_added_hidden">Added to library. The filter hides it here.</string>
+    <string name="toast_add_failed">This file could not be added.</string>
+    <string name="toast_folder_added">Folder added. Looking for books.</string>
+    <string name="toast_folder_not_added">This folder could not be added.</string>
 </resources>

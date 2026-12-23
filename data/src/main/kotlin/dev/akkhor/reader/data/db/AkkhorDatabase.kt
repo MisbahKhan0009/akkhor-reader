@@ -11,8 +11,8 @@ import dev.akkhor.reader.data.AkkhorData
 /**
  * `akkhor.db`, version 2. Every version's schema is exported to
  * `data/schemas/` and committed, and each migration is tested against
- * the one before it. Version 2 adds what the reader keeps per book and
- * the saved PDF passwords.
+ * the one before it. Version 2 adds what the reader keeps per book.
+ * Saved PDF passwords are not here: see PasswordStore.
  */
 @Database(
     entities = [
@@ -21,7 +21,6 @@ import dev.akkhor.reader.data.AkkhorData
         BookShelfEntity::class,
         FolderEntity::class,
         RecentSearchEntity::class,
-        PasswordEntity::class,
     ],
     version = 2,
     exportSchema = true,
@@ -31,7 +30,6 @@ abstract class AkkhorDatabase : RoomDatabase() {
     abstract fun shelves(): ShelfDao
     abstract fun folders(): FolderDao
     abstract fun recentSearches(): RecentSearchDao
-    abstract fun passwords(): PasswordDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -39,7 +37,6 @@ abstract class AkkhorDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `book` ADD COLUMN `appearance` TEXT")
                 db.execSQL("ALTER TABLE `book` ADD COLUMN `layout_key` TEXT")
                 db.execSQL("ALTER TABLE `book` ADD COLUMN `screen_counts` TEXT")
-                db.execSQL("CREATE TABLE IF NOT EXISTS `password` (`fingerprint` TEXT NOT NULL, `iv` BLOB NOT NULL, `data` BLOB NOT NULL, PRIMARY KEY(`fingerprint`))")
             }
         }
 

@@ -26,6 +26,7 @@ data class ScanRow(
     val mtime: Long,
     val fingerprint: String?,
     @ColumnInfo(name = "opened_at") val openedAt: Long?,
+    val status: String,
     val missing: Boolean,
     val removed: Boolean,
 )
@@ -47,7 +48,7 @@ abstract class BookDao {
 
     // --- the scanner -----------------------------------------------------
 
-    @Query("SELECT id, path, tree_uri, name, size, mtime, fingerprint, opened_at, missing, removed FROM book")
+    @Query("SELECT id, path, tree_uri, name, size, mtime, fingerprint, opened_at, status, missing, removed FROM book")
     abstract suspend fun scanRows(): List<ScanRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -68,6 +69,20 @@ abstract class BookDao {
         if (updates.isNotEmpty()) updateFiles(updates)
         contentChanged.forEach { clearDerived(it) }
     }
+
+    @Query("UPDATE book SET path = 'moved:' || id, missing = 1 WHERE id IN (:ids)")
+    protected abstract suspend fun leavePathPart(ids: List<Long>)
+
+    /** Books that change places: the rows in [leaving] free their paths before anything takes one. */
+    @Transaction
+    open suspend fun writeMoves(leaving: Collection<Long>, inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>) {
+        leaving.chunked(ID_PART).forEach { leavePathPart(it) }
+        writeBatch(emptyList(), updates, contentChanged)
+        writeBatch(inserts, emptyList())
+    }
+
+    @Query("INSERT OR IGNORE INTO book_shelf (book_id, shelf_id) SELECT :to, shelf_id FROM book_shelf WHERE book_id = :from")
+    abstract suspend fun copyShelves(from: Long, to: Long)
 
     @Query("UPDATE book SET missing = :missing WHERE id IN (:ids)")
     protected abstract suspend fun setMissingPart(ids: List<Long>, missing: Boolean)
@@ -102,15 +117,18 @@ abstract class BookDao {
     @Query("SELECT DISTINCT cover_file FROM book WHERE cover_file IS NOT NULL AND cover_file != ''")
     abstract suspend fun coverFiles(): List<String>
 
+    @Query("UPDATE book SET cover_file = NULL WHERE cover_file = :file")
+    abstract suspend fun forgetCover(file: String)
+
     @Query("UPDATE book SET pages = :pages, length_chars = :length WHERE id = :id")
     abstract suspend fun setLength(id: Long, pages: Int?, length: Int?)
 
     // --- the user's columns --------------------------------------------------
 
-    @Query("UPDATE book SET status = :status, finished_at = :finishedAt, progress = CASE WHEN :status = 'new' THEN 0 ELSE progress END WHERE id IN (:ids)")
+    @Query("UPDATE book SET status = :status, finished_at = :finishedAt, progress = CASE WHEN :status = 'new' THEN 0 ELSE progress END, locator = CASE WHEN :status = 'new' THEN NULL ELSE locator END WHERE id IN (:ids)")
     protected abstract suspend fun setStatusPart(ids: List<Long>, status: String, finishedAt: Long?)
 
-    /** Mark finished or unread (L04, L05). */
+    /** Mark finished or unread (L04, L05). An unread book starts from the beginning. */
     @Transaction
     open suspend fun setStatus(ids: List<Long>, status: String, finishedAt: Long?) =
         ids.chunked(ID_PART).forEach { setStatusPart(it, status, finishedAt) }
@@ -121,7 +139,7 @@ abstract class BookDao {
     /** Undo of [setStatus]: only what it changed goes back to what [rows] held. */
     @Transaction
     open suspend fun restoreStatus(rows: List<BookEntity>) =
-        updateStatus(rows.map { BookStatusUpdate(it.id, it.status, it.progress, it.finishedAt) })
+        updateStatus(rows.map { BookStatusUpdate(it.id, it.status, it.progress, it.locator, it.finishedAt) })
 
     @Query("UPDATE book SET removed = :removed WHERE id IN (:ids)")
     protected abstract suspend fun setRemovedPart(ids: List<Long>, removed: Boolean)
@@ -156,18 +174,6 @@ abstract class BookDao {
 
     @Query("UPDATE book SET layout_key = :layoutKey, screen_counts = :counts WHERE id = :id")
     abstract suspend fun setScreenCounts(id: Long, layoutKey: String, counts: String)
-}
-
-@Dao
-interface PasswordDao {
-    @Query("SELECT * FROM password WHERE fingerprint = :fingerprint")
-    suspend fun get(fingerprint: String): PasswordEntity?
-
-    @Upsert
-    suspend fun put(password: PasswordEntity)
-
-    @Query("DELETE FROM password WHERE fingerprint = :fingerprint")
-    suspend fun delete(fingerprint: String)
 }
 
 @Dao

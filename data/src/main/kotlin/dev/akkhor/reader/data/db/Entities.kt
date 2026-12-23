@@ -111,19 +111,8 @@ data class BookStatusUpdate(
     val id: Long,
     val status: String,
     val progress: Double,
+    val locator: String?,
     @ColumnInfo(name = "finished_at") val finishedAt: Long?,
-)
-
-/**
- * A PDF password the user asked to remember (X10), encrypted with a key
- * that never leaves the Android Keystore. Kept by the file's content, so
- * it survives a move.
- */
-@Entity(tableName = "password")
-class PasswordEntity(
-    @PrimaryKey val fingerprint: String,
-    val iv: ByteArray,
-    val data: ByteArray,
 )
 
 /** Automatic shelves; custom shelves have none. */

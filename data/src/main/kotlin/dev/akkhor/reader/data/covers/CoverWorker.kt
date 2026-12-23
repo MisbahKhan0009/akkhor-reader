@@ -39,6 +39,8 @@ object Covers {
 class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val db = AkkhorDatabase.get(applicationContext)
+        // Covers are not in the phone's backup: after a restore they are drawn again.
+        db.books().coverFiles().filterNot { Covers.file(applicationContext, it).isFile }.forEach { db.books().forgetCover(it) }
         val books = db.books().needingCovers()
         val bitmap = Bitmap.createBitmap(Covers.WIDTH, Covers.HEIGHT, Bitmap.Config.ARGB_8888)
         try {

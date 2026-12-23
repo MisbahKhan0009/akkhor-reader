@@ -131,4 +131,11 @@
         <item quantity="one">যোগ করা হবে</item>
         <item quantity="other">%sটিই যোগ করা হবে</item>
     </plurals>
+    <string name="add_books">বই যোগ করুন</string>
+    <string name="add_folder">একটি ফোল্ডার যোগ করুন</string>
+    <string name="toast_added">লাইব্রেরিতে যোগ হয়েছে</string>
+    <string name="toast_added_hidden">লাইব্রেরিতে যোগ হয়েছে। ফিল্টারের কারণে এখানে দেখা যাচ্ছে না।</string>
+    <string name="toast_add_failed">ফাইলটি যোগ করা গেল না।</string>
+    <string name="toast_folder_added">ফোল্ডার যোগ হয়েছে। বই খোঁজা হচ্ছে।</string>
+    <string name="toast_folder_not_added">ফোল্ডারটি যোগ করা গেল না।</string>
 </resources>
