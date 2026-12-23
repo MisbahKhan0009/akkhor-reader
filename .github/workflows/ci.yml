@@ -144,7 +144,10 @@ jobs:
 
       # Room writes the schema at build time; the committed copy must match,
       # so a schema change always comes with its file (and a migration).
+      # Also after a failure: debug and release write the same file at once,
+      # and only a committed schema keeps them out of each other's way.
       - name: Room schema is committed
+        if: always()
         run: |
           if [ -n "$(git status --porcelain -- data/schemas)" ]; then
             echo "The Room schema differs from the committed one. Commit data/schemas:"
