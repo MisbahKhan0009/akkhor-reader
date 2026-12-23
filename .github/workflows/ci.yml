@@ -110,6 +110,7 @@ jobs:
     name: App
     needs: [engine, checks]
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -147,16 +148,26 @@ jobs:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
 
-      - name: Fetch it with patience when it is not there
+      # Google's mirror of Maven Central first; Central itself may ask a
+      # busy runner to wait for an hour. Without the file the tests still
+      # try by themselves.
+      - name: Fetch it when it is not there
+        timeout-minutes: 5
+        continue-on-error: true
         run: |
           v=14-robolectric-10818077-i7
           d=~/.m2/repository/org/robolectric/android-all-instrumented/$v
           f=android-all-instrumented-$v.jar
           [ -s "$d/$f" ] && exit 0
           mkdir -p "$d"
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 20 -o "$d/$f.part" \
-            "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f"
-          mv "$d/$f.part" "$d/$f"
+          for base in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+            if curl -fsSL --max-time 120 -o "$d/$f.part" "$base/org/robolectric/android-all-instrumented/$v/$f"; then
+              mv "$d/$f.part" "$d/$f"
+              echo "from $base"
+              exit 0
+            fi
+          done
+          exit 1
 
       - name: Unit tests, debug and release APKs
         run: gradle --continue testDebugUnitTest assembleDebug assembleRelease
