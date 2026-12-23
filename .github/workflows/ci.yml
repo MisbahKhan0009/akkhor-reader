@@ -5,7 +5,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # work/ branches hold one track of a phase each until they merge.
+    branches: [main, 'work/**']
   pull_request:
   workflow_dispatch:
 

@@ -7,3 +7,4 @@ local.properties
 *.iml
 # Built by CI from the commit in engine.lock (docs/phases/A1.md).
 engine/src/main/jniLibs/
+__pycache__/
