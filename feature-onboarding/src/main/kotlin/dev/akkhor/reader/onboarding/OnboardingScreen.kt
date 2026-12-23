@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -40,12 +42,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +71,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import dev.akkhor.reader.data.library.LibraryLogic
 import dev.akkhor.reader.data.scan.ChosenFolders
 import dev.akkhor.reader.data.scan.ScanState
@@ -218,48 +224,76 @@ private fun LanguageCard(tag: String, selected: Boolean, onClick: () -> Unit) {
 
 // --- O03 ---------------------------------------------------------------------
 
+/** Runs [onResume] each time the activity comes back to the front, and once at the start. */
+@Composable
+private fun OnResume(onResume: () -> Unit) {
+    val activity = LocalActivity.current as? ComponentActivity ?: return
+    val current by rememberUpdatedState(onResume)
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) current() }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+}
+
+/**
+ * O03: access to the whole phone, or chosen folders. Access is checked
+ * when the screen comes back from the system's page: given there, the
+ * scan starts by itself. Access given earlier only changes the first
+ * button, so choosing folders stays possible.
+ */
 @Composable
 private fun Access(onGranted: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var denied by remember { mutableStateOf(false) }
+    // Whether the person went to the system's page from here; it may outlive the activity.
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    var access by remember { mutableStateOf(StorageAccess.hasDeviceAccess(context)) }
+    var started by remember { mutableStateOf(false) }
     val settings = remember(context) { Settings(context) }
 
-    fun startDeviceScan() {
+    fun start(prepare: suspend () -> Unit) {
+        // A second tap, or a resume right after a tap, starts nothing twice.
+        if (started) return
+        started = true
         scope.launch {
-            settings.setScope(ScanScope.DEVICE)
+            prepare()
             Scans.start(context)
             onGranted()
         }
     }
 
-    // Checked again whenever the screen is back (after the system's
-    // All files access page): no lifecycle library needed for a poll.
-    LaunchedEffect(Unit) {
-        while (true) {
-            if (StorageAccess.hasDeviceAccess(context)) {
-                startDeviceScan()
-                break
-            }
-            delay(500)
+    fun startDeviceScan() = start { settings.setScope(ScanScope.DEVICE) }
+
+    OnResume {
+        access = StorageAccess.hasDeviceAccess(context)
+        if (asked) {
+            asked = false
+            denied = !access
+            if (access) startDeviceScan()
         }
     }
     val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        access = ok
         if (ok) { startDeviceScan() } else { denied = true }
     }
     val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            scope.launch {
+            start {
                 ChosenFolders.add(context, uri)
-                Scans.start(context)
-                onGranted()
+                // "Choose folders instead": only these are searched.
+                settings.setScope(ScanScope.FOLDERS)
             }
         }
     }
     StepColumn(
         actions = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (access) {
+                AkButton(stringResource(R.string.onb_look_everywhere), { startDeviceScan() }, Modifier.fillMaxWidth())
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 AkButton(stringResource(R.string.onb_allow_all), {
+                    asked = true
                     val intent = Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
                     runCatching { context.startActivity(intent) }
                         .onFailure { runCatching { context.startActivity(Intent(AndroidSettings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
@@ -273,7 +307,7 @@ private fun Access(onGranted: () -> Unit) {
         Mark()
         Title(stringResource(R.string.onb_access_title))
         Body(stringResource(R.string.onb_access_body))
-        if (denied) Body(stringResource(R.string.onb_access_denied))
+        if (access) Body(stringResource(R.string.onb_access_given)) else if (denied) Body(stringResource(R.string.onb_access_denied))
     }
 }
 

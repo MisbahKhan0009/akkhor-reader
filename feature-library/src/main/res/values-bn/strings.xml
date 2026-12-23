@@ -78,12 +78,57 @@
     <string name="layout_list">তালিকা</string>
     <string name="menu_select">বেছে নিন</string>
     <string name="selected_count">%sটি বাছাই করা</string>
-    <string name="action_remove">সরান</string>
-    <string name="action_finished">শেষ চিহ্নিত</string>
     <string name="menu_delete_file">ফাইল মুছুন</string>
     <string name="delete_title">ফাইলটি মুছবেন?</string>
     <string name="delete_body">%2$s ফোল্ডারের %1$s এই ফোন থেকে মুছে যাবে, পড়ার জায়গাসহ। এটি ফেরানো যাবে না।</string>
     <string name="cancel">বাতিল</string>
     <string name="delete">মুছুন</string>
     <string name="delete_failed">ফাইলটি মোছা গেল না।</string>
+    <string name="menu_share">শেয়ার করুন</string>
+    <string name="menu_show_in_folder">ফোল্ডারে দেখুন</string>
+    <string name="toast_share_failed">শেয়ার করা গেল না। ফাইলটি হয়তো সরানো হয়েছে।</string>
+    <string name="toast_share_limit">একসাথে সর্বোচ্চ %sটি বই শেয়ার করা যায়।</string>
+    <string name="toast_folder_failed">ফাইল অ্যাপ ফোল্ডারটি দেখাতে পারল না।</string>
+    <string name="select_title">বই বেছে নিন</string>
+    <string name="select_done">বাছাই শেষ</string>
+    <string name="select_all">সব বাছুন</string>
+    <string name="select_none">বাছাই মুছুন</string>
+    <string name="shelf_some_here">%2$sটির মধ্যে %1$sটি আগে থেকেই আছে</string>
+    <string name="shelf_all_here">আগে থেকেই আছে</string>
+    <string name="shelf_will_remove">এই তাক থেকে সরানো হবে</string>
+    <string name="shelves_back">লাইব্রেরিতে ফিরুন</string>
+    <string name="shelves_hint">নাম বদলাতে নামে চাপুন। লাইব্রেরিতে তাকের ক্রম বদলাতে টেনে সরান। তাক মুছতে বাঁয়ে টানুন; বইগুলো থাকবে।</string>
+    <string name="shelves_mine">আমার তাক</string>
+    <string name="shelves_auto">লাইব্রেরির স্বয়ংক্রিয় তাক</string>
+    <string name="shelf_rename">%s এর নাম বদলান</string>
+    <string name="shelf_reorder">%s এর জায়গা বদলান, ওপরে বা নিচে টানুন</string>
+    <string name="shelf_move_up">ওপরে নিন</string>
+    <string name="shelf_move_down">নিচে নিন</string>
+    <string name="deleting">মোছা হচ্ছে</string>
+    <string name="delete_changed">শেষ খোঁজার পর ফাইলটি বদলেছে, তাই কিছু মোছা হয়নি। এটি বন্ধ করে একটু পরে আবার চেষ্টা করুন।</string>
+    <string name="delete_not_there">ফাইলটি আর সেখানে নেই, তাই কিছু মোছা হয়নি।</string>
+    <plurals name="select_share">
+        <item quantity="one">%sটি বই শেয়ার করুন</item>
+        <item quantity="other">%sটি বই শেয়ার করুন</item>
+    </plurals>
+    <plurals name="select_shelf">
+        <item quantity="one">%sটি বই তাকে যোগ করুন</item>
+        <item quantity="other">%sটি বই তাকে যোগ করুন</item>
+    </plurals>
+    <plurals name="select_finished">
+        <item quantity="one">%sটি বই শেষ হিসেবে চিহ্নিত করুন</item>
+        <item quantity="other">%sটি বই শেষ হিসেবে চিহ্নিত করুন</item>
+    </plurals>
+    <plurals name="select_remove">
+        <item quantity="one">%sটি বই লাইব্রেরি থেকে সরান</item>
+        <item quantity="other">%sটি বই লাইব্রেরি থেকে সরান</item>
+    </plurals>
+    <plurals name="shelf_sheet_title">
+        <item quantity="one">%sটি বই তাকে যোগ করুন</item>
+        <item quantity="other">%sটি বই তাকে যোগ করুন</item>
+    </plurals>
+    <plurals name="shelf_will_add">
+        <item quantity="one">যোগ করা হবে</item>
+        <item quantity="other">%sটিই যোগ করা হবে</item>
+    </plurals>
 </resources>

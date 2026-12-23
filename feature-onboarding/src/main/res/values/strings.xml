@@ -26,4 +26,6 @@
         <item quantity="other">%s more folders</item>
     </plurals>
     <string name="onb_open_library">Open library</string>
+    <string name="onb_look_everywhere">Look for books</string>
+    <string name="onb_access_given">Akkhor can already read the files on this phone.</string>
 </resources>

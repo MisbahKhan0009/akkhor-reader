@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -71,7 +69,6 @@ internal fun SortFilterPanel(
     layout: LibraryLayout = LibraryLayout.GRID,
     onLayout: (LibraryLayout) -> Unit = {},
 ) {
-    val c = AkTheme.colors
     val reduceMotion = LocalReduceMotion.current
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val title = stringResource(R.string.sort_and_filter)
@@ -88,8 +85,7 @@ internal fun SortFilterPanel(
                     .padding(8.dp)
                     .width(300.dp)
                     .heightIn(max = 520.dp)
-                    .clip(shape)
-                    .background(c.glassSolid, shape)
+                    .sheetGround(shape)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp)
                     .semantics { paneTitle = title },

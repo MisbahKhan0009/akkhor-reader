@@ -117,6 +117,14 @@ class Smoke:
             sh(f"input tap {x} {y}")
             time.sleep(2.5)
 
+    def long_press(self, label, what):
+        box = self.expect(label, what)
+        if box:
+            x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+            sh(f"input swipe {x} {y} {x} {y} 900")
+            time.sleep(1.5)
+        return box
+
     def wait_for(self, label, what, seconds=30):
         """Waits until [label] is on screen; the cold start is slow on an emulator."""
         end = time.time() + seconds
@@ -148,8 +156,8 @@ def main():
         os.remove(lost)
     print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
     adb("install", "-r", apk)
-    # A small book for the first scan, and All files access granted the
-    # way the system page would (O03 then moves on by itself).
+    # A small book for the first scan, and All files access given before
+    # the first start.
     sh("mkdir -p /sdcard/Download")
     # A text book's title is its first line (the engine's peek).
     sh("printf 'akkhor-smoke\\nA short book in plain text for the smoke test.\\n' > /sdcard/Download/akkhor-smoke.txt")
@@ -233,7 +241,10 @@ def walk(s, engine_sha):
     s.expect("বাংলা", "Bangla card")
     s.shot("02-welcome")
     s.tap("Continue", "continue")
-    # Access is already given, so the scan starts (O04) and finds the book.
+    # Access is already given (O03): the first button says so, and Choose
+    # folders is still there. Then the scan (O04) finds the book.
+    s.expect("Choose folders instead", "choosing folders stays possible (O03)")
+    s.tap("Look for books", "look everywhere")
     s.wait_for("Open library", "scan finished, ready screen (O05)", seconds=60)
     s.expect("2 books in 1 folder", "ready summary")
     s.shot("03-ready")
@@ -247,6 +258,31 @@ def walk(s, engine_sha):
     s.expect("PDF · New", "PDF card label")
     s.expect("Search books and text", "search button label")
     s.alive("cold start")
+
+    # Choosing books (L05) and a new shelf for them (L11).
+    if s.long_press("akkhor-smoke", "book menu, to select"):
+        s.tap("Select", "book menu: select")
+        s.expect("1 selected", "selection bar")
+        s.tap("Select all", "select all")
+        s.expect("2 selected", "both books chosen")
+        s.shot("04e-select")
+        s.tap("Add 2 books to a shelf", "add to shelf")
+        s.expect("Add 2 books to shelves", "shelf sheet (L11)")
+        s.tap("New shelf", "new shelf field")
+        sh("input text Smoke")
+        time.sleep(1)
+        s.shot("04f-add-to-shelf")
+        s.tap("Done", "shelf sheet done")
+        s.expect("Shelves changed", "shelf toast")
+
+    # Shelves (L10): the new shelf, and the automatic ones as switches.
+    s.tap("Edit", "edit chip")
+    s.expect("My shelves", "shelves page (L10)")
+    s.expect("Reorder Smoke, drag up or down", "the new shelf, with its handle")
+    s.expect("Automatic shelves in Library", "automatic shelves")
+    s.shot("04g-shelves")
+    s.tap("Back to library", "back from shelves")
+    s.expect("akkhor-smoke", "the Library again")
 
     # Title search (L08, L09): the button turns into a field; typing filters.
     s.tap("Search books and text", "search button")
@@ -263,12 +299,10 @@ def walk(s, engine_sha):
     s.expect("Search books and text", "search closed, tab bar back")
 
     # Book menu (L04) by a long press, then details (L06).
-    box = s.find("akkhor-smoke")
-    if box:
-        x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
-        sh(f"input swipe {x} {y} {x} {y} 900")
-        time.sleep(1.5)
+    if s.long_press("akkhor-smoke", "book menu"):
         s.shot("04c-book-menu")
+        s.expect("Share", "book menu: share")
+        s.expect("Show in folder", "book menu: show in folder")
         s.tap("Details", "book menu: details")
         s.expect("Format", "book details")
         s.shot("04d-details")

@@ -25,4 +25,6 @@
         <item quantity="other">%s और फ़ोल्डर</item>
     </plurals>
     <string name="onb_open_library">लाइब्रेरी खोलें</string>
+    <string name="onb_look_everywhere">किताबें खोजें</string>
+    <string name="onb_access_given">अक्षर इस फ़ोन की फ़ाइलें पहले से पढ़ सकता है।</string>
 </resources>
