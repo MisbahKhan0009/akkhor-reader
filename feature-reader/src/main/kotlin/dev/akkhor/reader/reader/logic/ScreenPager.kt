@@ -37,7 +37,15 @@ class PageWindow<B : Any>(
 )
 
 /** Why the window changed: the page canvas plays a slide for a turn and none for a jump. */
-enum class Move { NONE, FORWARD, BACK, JUMP }
+enum class Move {
+    NONE,
+    FORWARD,
+    BACK,
+    JUMP,
+
+    /** A page was owed, and there is none: the book ends here. */
+    END,
+}
 
 /** What a turn did. */
 enum class Turn { MOVED, WAITING, AT_START, AT_END }
@@ -231,8 +239,10 @@ class ScreenPager<B : Any>(
         if (place == null) {
             val w = window
             window = PageWindow(w.previous, w.current, w.next, w.atStart || by < 0, w.atEnd || by > 0)
+            val asked = owed > 0 && by > 0
             owed = 0
             onChange(window, Move.NONE)
+            if (asked) onChange(window, Move.END)
             return true
         }
         val drawn = draw(place, free(), preview = false)

@@ -100,7 +100,7 @@ internal class PageSlide(private val scope: CoroutineScope) {
 
     fun moved(move: Move) {
         when (move) {
-            Move.NONE -> return
+            Move.NONE, Move.END -> return
             Move.JUMP -> {
                 job?.cancel()
                 offset = 0f
@@ -413,8 +413,10 @@ private fun DrawScope.drawShot(shot: Shot, slide: PageSlide, zoom: PageZoom, scr
             // Lines come and go through the page's colour (R05), never cut in half.
             val top = shot.frame.textTop.toFloat()
             val bottom = top + shot.frame.textHeight
-            soften(ground, top, 28.dp.toPx(), fromTop = true)
-            soften(ground, bottom - 64.dp.toPx(), 64.dp.toPx(), fromTop = false)
+            // At rest the first line stands clear, and the last screen ends as it is.
+            val band = 28.dp.toPx()
+            if (y < 0f) soften(ground, top, band, fromTop = true, alpha = (-y / band).coerceAtMost(1f))
+            if (!w.atEnd) soften(ground, bottom - 64.dp.toPx(), 64.dp.toPx(), fromTop = false)
         }
         if (t > 0f) foot(ground, layout, t)
         return

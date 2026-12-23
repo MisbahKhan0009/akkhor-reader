@@ -221,10 +221,11 @@ private fun OpenBook(
     val tip = settings?.readerTipShown == false && session.shot != null
     LaunchedEffect(session, tip, settings != null, session.shot != null) {
         if (session.firstOpen && settings != null && session.shot != null && !tip) {
-            session.greeted()
             controls = true
             delay(2500)
-            if (panel == Panel.NONE && scrub == null) controls = false
+            // Still the greeting, not something the reader opened since.
+            if (session.firstOpen && panel == Panel.NONE && scrub == null) controls = false
+            session.greeted()
         }
     }
 
@@ -412,6 +413,7 @@ private fun OpenBook(
             scrollMode,
             controls = { fraction.value },
             onTap = { zone ->
+                session.greeted()
                 when {
                     session.ended -> session.turn(-1)
                     // With the controls up, or a page zoomed in, a tap is for the controls.

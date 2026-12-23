@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import dev.akkhor.reader.data.db.AkkhorDatabase
 import dev.akkhor.reader.data.db.BookEntity
 import dev.akkhor.reader.data.db.BookStatus
+import dev.akkhor.reader.data.passwords.PasswordStore
 import dev.akkhor.reader.data.settings.Settings
 import dev.akkhor.reader.design.ReadingTheme
 import dev.akkhor.reader.design.ReadingThemes
@@ -125,9 +126,9 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     private val app = context.applicationContext
     private val db = AkkhorDatabase.get(app)
     private val settings = Settings(app)
-    private val vault = PasswordVault(db.passwords())
+    private val vault = PasswordVault(PasswordStore(app))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val began = SystemClock.elapsedRealtime()
+    private var began = SystemClock.elapsedRealtime()
     private var darkPhone by mutableStateOf(dark)
 
     var stage by mutableStateOf<Stage>(Stage.Opening)
@@ -168,7 +169,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     var firstOpen = false
         private set
 
-    /** The first open has been greeted; a rotation does not do it again. */
+    /** The greeting is over, or the reader took the controls in hand; until then a rotation begins it again. */
     fun greeted() {
         firstOpen = false
     }
@@ -239,6 +240,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val at = stage as? Stage.Password ?: return
         if (at.checking || text.isEmpty()) return
         stage = at.copy(checking = true)
+        began = SystemClock.elapsedRealtime()
         scope.launch {
             tryOpen(text, at.tries)
             if (stage == Stage.Ready && remember) row?.fingerprint?.let { vault.keep(it, text) }
@@ -349,6 +351,11 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         if (closed) return
         if (window.current == null) return
         if (shot == null) Log.i(TIMING, "first page ${SystemClock.elapsedRealtime() - began} ms ${format?.id}")
+        if (move == Move.END) {
+            // The turn was asked for before anyone knew this is the last page.
+            finish()
+            return
+        }
         onMove(move)
         val before = shot
         shot = if (before != null && before.window.current === window.current) {

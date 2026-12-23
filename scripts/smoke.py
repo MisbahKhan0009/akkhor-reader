@@ -865,8 +865,7 @@ def reader_damaged(s, r):
     r.open("cut", "cut-short", "damaged EPUB")
     s.expect("This file can't be opened", "damaged file (X02)")
     s.shot("42-damaged")
-    sh("input keyevent KEYCODE_BACK")
-    time.sleep(1.5)
+    r.leave()
 
 
 def reader(s, stages):

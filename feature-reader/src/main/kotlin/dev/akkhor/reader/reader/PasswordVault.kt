@@ -3,8 +3,8 @@ package dev.akkhor.reader.reader
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
-import dev.akkhor.reader.data.db.PasswordDao
-import dev.akkhor.reader.data.db.PasswordEntity
+import dev.akkhor.reader.data.passwords.PasswordStore
+import dev.akkhor.reader.data.passwords.SealedPassword
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,17 +20,17 @@ import javax.crypto.spec.GCMParameterSpec
  * Android Keystore keeps and never hands out, and stored by the file's
  * fingerprint. Copied to another phone, the stored bytes open nothing.
  */
-internal class PasswordVault(private val dao: PasswordDao) {
+internal class PasswordVault(private val kept: PasswordStore) {
     /** The password kept for [fingerprint]; null when there is none, or the Keystore cannot open it any more. */
     suspend fun find(fingerprint: String): String? = keystore {
-        val kept = dao.get(fingerprint) ?: return@keystore null
+        val sealed = kept.get(fingerprint) ?: return@keystore null
         try {
             val cipher = Cipher.getInstance(CIPHER)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, kept.iv))
-            String(cipher.doFinal(kept.data), Charsets.UTF_8)
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed.iv))
+            String(cipher.doFinal(sealed.data), Charsets.UTF_8)
         } catch (_: GeneralSecurityException) {
             // A reset keystore: the password is asked for again.
-            dao.delete(fingerprint)
+            kept.delete(fingerprint)
             null
         }
     }
@@ -40,7 +40,7 @@ internal class PasswordVault(private val dao: PasswordDao) {
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val data = cipher.doFinal(password.toByteArray(Charsets.UTF_8))
-            dao.put(PasswordEntity(fingerprint, cipher.iv, data))
+            kept.put(fingerprint, SealedPassword(cipher.iv, data))
         }
     }
 

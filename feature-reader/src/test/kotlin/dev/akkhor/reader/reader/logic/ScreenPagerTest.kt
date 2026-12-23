@@ -33,7 +33,11 @@ class ScreenPagerTest {
         /** When set, every draw waits here. */
         var gate: CompletableDeferred<Unit>? = null
 
+        /** When set, looking at a unit waits here. */
+        var slow: CompletableDeferred<Unit>? = null
+
         override suspend fun screens(unit: Int): Int {
+            slow?.await()
             if (unit in broken) error("unit $unit is damaged")
             return counts[unit]
         }
@@ -352,6 +356,24 @@ class ScreenPagerTest {
         assertEquals("1:0" to Move.NONE, shown.first { !it.first.endsWith("~") })
         assertTrue(p.window.current!!.sharp)
         assertEquals("2:0", p.window.next?.bitmap?.shows)
+    }
+
+    @Test
+    fun aTurnOwedAtTheLastPageSaysThatTheBookEnds() {
+        val book = FakeBook(listOf(2, 0, 0))
+        val p = pager(book)
+        val gate = CompletableDeferred<Unit>()
+        p.goTo(Target.Place("0/0"))
+        moves.clear()
+        // The end is found out late: the empty units are slow to look at.
+        book.slow = gate
+        p.turn(1)
+        assertEquals(Turn.WAITING, p.turn(1))
+        book.slow = null
+        gate.complete(Unit)
+        assertEquals(listOf(Move.FORWARD, Move.END), moves)
+        assertEquals("0:1", p.shows)
+        assertEquals(Turn.AT_END, p.turn(1))
     }
 
     @Test
