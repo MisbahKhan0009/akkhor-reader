@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
@@ -294,7 +295,13 @@ private fun LibraryBooks(
                 AkText(
                     title,
                     AkTheme.type.largeTitle,
-                    Modifier.statusBarsPadding().padding(top = 8.dp, start = 4.dp).heightIn(min = 52.dp).semantics { heading() },
+                    Modifier
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 4.dp)
+                        .heightIn(min = 52.dp)
+                        // While choosing, "Select books" stands in this place (L05).
+                        .alpha(if (selection == null) 1f else 0f)
+                        .semantics { heading() },
                     maxLines = 1,
                 )
             }
