@@ -173,6 +173,11 @@ def main():
     if os.path.exists(lost):
         os.remove(lost)
     print(sh("getprop ro.build.version.release"), sh("wm size"), sh("wm density"))
+    # The same size in dp with less than half the pixels: the CI emulator
+    # draws in software, and it has died while it was busy drawing.
+    sh("wm size 720x1600")
+    sh("wm density 280")
+    time.sleep(3)
     adb("install", "-r", apk)
     # A small book for the first scan, and All files access granted the
     # way the system page would (O03 then moves on by itself).
@@ -472,7 +477,7 @@ class Reader:
 
     def __init__(self, s):
         self.s = s
-        w, h = re.search(r"(\d+)x(\d+)", sh("wm size")).groups()
+        w, h = re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]
         self.w, self.h = int(w), int(h)
 
     def touch(self, x, y, wait=1.0):
@@ -569,7 +574,7 @@ def reader_text(s, r):
             s.fail(f"holding the arrow turned to page {now}, expected 9 or more")
     bar = s.find("Position in book")
     if bar:
-        x = bar[2] - 40
+        x = bar[2] - 30
         drag = subprocess.Popen(["adb", "shell", f"input swipe {x} {bar[1] + 200} {x} {(bar[1] + bar[3]) // 2} 2500"])
         time.sleep(1.8)
         s.shot("24-scrub")

@@ -67,6 +67,19 @@ class LogicTest {
     }
 
     @Test
+    fun aStoredLayoutCountKeepsWhereChaptersStart() {
+        val c = LayoutCount(PageNumbers(intArrayOf(3, 5)), listOf(ScreenRef(0, 0), ScreenRef(1, 2)))
+        assertEquals("3,5|0:0,1:2", c.encode())
+        val back = LayoutCount.decode(c.encode(), units = 2, entries = 2)!!
+        assertEquals(6, back.numbers.pageOf(back.chapters[1]))
+        assertEquals(0, LayoutCount.decode("3,5|", 2, 0)!!.chapters.size)
+        assertNull(LayoutCount.decode("3,5|0:0", 2, 2))
+        assertNull(LayoutCount.decode("3,5|0:0,1", 2, 2))
+        assertNull(LayoutCount.decode("3,5", 2, 0))
+        assertNull(LayoutCount.decode(null, 2, 0))
+    }
+
+    @Test
     fun anythingThatMovesWordsChangesTheLayoutKey() {
         val key = layoutKey(800, 1200, "{}", "0.1.0 (abc)")
         assertEquals(key, layoutKey(800, 1200, "{}", "0.1.0 (abc)"))
