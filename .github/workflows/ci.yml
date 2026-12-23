@@ -139,6 +139,14 @@ jobs:
         with:
           gradle-version: ${{ steps.gradle.outputs.version }}
 
+      # Robolectric fetches its Android jar by itself while the tests run,
+      # and Maven Central sometimes answers "too many requests".
+      - name: Robolectric's Android jar
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+
       - name: Unit tests, debug and release APKs
         run: gradle --continue testDebugUnitTest assembleDebug assembleRelease
 
