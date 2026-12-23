@@ -207,7 +207,16 @@ jobs:
           if-no-files-found: ignore
 
   smoke:
-    name: Smoke test on an emulator
+    name: Smoke ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {n: now, build: '', gpu: swiftshader_indirect, api: 34}
+          - {n: old35, build: '12414864', gpu: swiftshader_indirect, api: 34}
+          - {n: old33, build: '11237101', gpu: swiftshader_indirect, api: 34}
+          - {n: swangle, build: '', gpu: swangle_indirect, api: 34}
+          - {n: api30, build: '', gpu: swiftshader_indirect, api: 30}
     needs: app
     runs-on: ubuntu-latest
     # Non-blocking since 2026-12-02: the CI emulator still dies now and
@@ -244,7 +253,8 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.build }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -252,7 +262,7 @@ jobs:
           ram-size: 6144M
           heap-size: 512M
           emulator-boot-timeout: 900
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-snapshot -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
@@ -262,7 +272,8 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.build }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -270,7 +281,7 @@ jobs:
           ram-size: 6144M
           heap-size: 512M
           emulator-boot-timeout: 900
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-snapshot -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
@@ -310,7 +321,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens-${{ steps.tag.outputs.tag }}
+          name: screens-${{ matrix.n }}-${{ steps.tag.outputs.tag }}
           path: screens
           retention-days: 14
           if-no-files-found: ignore
