@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "291a03cba4d6038364a45d5dc19668ec",
+    "identityHash": "6c16fa97f296d2f6077fb7f14dbf93e0",
     "entities": [
       {
         "tableName": "book",
@@ -381,41 +381,11 @@
             "text"
           ]
         }
-      },
-      {
-        "tableName": "password",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fingerprint` TEXT NOT NULL, `iv` BLOB NOT NULL, `data` BLOB NOT NULL, PRIMARY KEY(`fingerprint`))",
-        "fields": [
-          {
-            "fieldPath": "fingerprint",
-            "columnName": "fingerprint",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "iv",
-            "columnName": "iv",
-            "affinity": "BLOB",
-            "notNull": true
-          },
-          {
-            "fieldPath": "data",
-            "columnName": "data",
-            "affinity": "BLOB",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "fingerprint"
-          ]
-        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '291a03cba4d6038364a45d5dc19668ec')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6c16fa97f296d2f6077fb7f14dbf93e0')"
     ]
   }
 }
