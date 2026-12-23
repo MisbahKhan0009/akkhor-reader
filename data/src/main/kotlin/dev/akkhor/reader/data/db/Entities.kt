@@ -65,6 +65,12 @@ data class BookEntity(
     val missing: Boolean = false,
     /** Removed from the library by the user (L04): the scanner leaves it out until it is added again. */
     val removed: Boolean = false,
+    /** The reader's look for this book (JSON, written by :feature-reader); null follows the default. */
+    val appearance: String? = null,
+    /** The layout [screenCounts] was counted for. */
+    @ColumnInfo(name = "layout_key") val layoutKey: String? = null,
+    /** Screens per reading unit (JSON), so page numbers show at once next time. */
+    @ColumnInfo(name = "screen_counts") val screenCounts: String? = null,
 ) {
     /** The title to show: the book's own, else the file name without its extension. */
     val displayTitle: String
@@ -73,6 +79,52 @@ data class BookEntity(
     val authorList: List<String>
         get() = authors?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
 }
+
+/**
+ * What a scan writes to a book it already knows: only the columns that
+ * describe the file. The place in the book, the status, the shelves and
+ * [BookEntity.removed] belong to the user, so nothing done while a scan
+ * runs is undone by it.
+ */
+data class BookFileUpdate(
+    val id: Long,
+    val path: String,
+    @ColumnInfo(name = "tree_uri") val treeUri: String?,
+    val name: String,
+    val folder: String,
+    val format: String,
+    val size: Long,
+    val mtime: Long,
+    val fingerprint: String?,
+    val supported: Boolean,
+    @ColumnInfo(name = "protected") val isProtected: Boolean,
+    @ColumnInfo(name = "password_needed") val passwordNeeded: Boolean,
+    val title: String?,
+    val authors: String?,
+    val language: String?,
+    @ColumnInfo(name = "has_cover") val hasCover: Boolean,
+    val missing: Boolean = false,
+)
+
+/** What marking a book finished or unread changes, for its Undo. */
+data class BookStatusUpdate(
+    val id: Long,
+    val status: String,
+    val progress: Double,
+    @ColumnInfo(name = "finished_at") val finishedAt: Long?,
+)
+
+/**
+ * A PDF password the user asked to remember (X10), encrypted with a key
+ * that never leaves the Android Keystore. Kept by the file's content, so
+ * it survives a move.
+ */
+@Entity(tableName = "password")
+class PasswordEntity(
+    @PrimaryKey val fingerprint: String,
+    val iv: ByteArray,
+    val data: ByteArray,
+)
 
 /** Automatic shelves; custom shelves have none. */
 object AutoShelf {

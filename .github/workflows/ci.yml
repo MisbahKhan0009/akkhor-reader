@@ -144,7 +144,10 @@ jobs:
 
       # Room writes the schema at build time; the committed copy must match,
       # so a schema change always comes with its file (and a migration).
+      # Also after a failure: debug and release write the same file at once,
+      # and only a committed schema keeps them out of each other's way.
       - name: Room schema is committed
+        if: always()
         run: |
           if [ -n "$(git status --porcelain -- data/schemas)" ]; then
             echo "The Room schema differs from the committed one. Commit data/schemas:"
@@ -160,7 +163,7 @@ jobs:
           gradle -q :app:dependencies --configuration debugRuntimeClasspath > deps-debug.txt
           python3 -I scripts/guard.py deps deps-release.txt deps-debug.txt
 
-      - name: No INTERNET permission
+      - name: Only the permissions on the list, no INTERNET
         run: |
           aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
           shopt -s globstar nullglob

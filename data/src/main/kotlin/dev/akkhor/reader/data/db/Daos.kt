@@ -1,5 +1,6 @@
 package dev.akkhor.reader.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -9,13 +10,22 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-/** What the scanner needs to skip an unchanged file or relink a moved one. */
+/**
+ * Lists of ids go to SQLite in parts of this size: before Android 11 a
+ * statement takes at most 999 values, and Room does not split them.
+ */
+internal const val ID_PART = 500
+
+/** What the scanner needs to skip an unchanged file or recognise a moved one. */
 data class ScanRow(
     val id: Long,
     val path: String,
+    @ColumnInfo(name = "tree_uri") val treeUri: String?,
+    val name: String,
     val size: Long,
     val mtime: Long,
     val fingerprint: String?,
+    @ColumnInfo(name = "opened_at") val openedAt: Long?,
     val missing: Boolean,
     val removed: Boolean,
 )
@@ -35,28 +45,39 @@ abstract class BookDao {
     @Query("SELECT * FROM book WHERE path = :path")
     abstract suspend fun byPath(path: String): BookEntity?
 
-    @Query("SELECT id, path, size, mtime, fingerprint, missing, removed FROM book")
-    abstract suspend fun scanRows(): List<ScanRow>
+    // --- the scanner -----------------------------------------------------
 
-    /** A missing book with this content: the file moved (X04, relinked without asking). */
-    @Query("SELECT * FROM book WHERE missing = 1 AND fingerprint = :fingerprint AND size = :size LIMIT 1")
-    abstract suspend fun missingTwin(fingerprint: String, size: Long): BookEntity?
+    @Query("SELECT id, path, tree_uri, name, size, mtime, fingerprint, opened_at, missing, removed FROM book")
+    abstract suspend fun scanRows(): List<ScanRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insert(books: List<BookEntity>): List<Long>
 
-    @Update
-    abstract suspend fun update(books: List<BookEntity>)
+    /** Only the file's columns ([BookFileUpdate]). A path another row took meanwhile is left for the next scan. */
+    @Update(entity = BookEntity::class, onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun updateFiles(files: List<BookFileUpdate>)
+
+    /** The file's content changed: its cover, length and page counts are made again. The place in it stays. */
+    @Query("UPDATE book SET cover_file = NULL, cover_tint = NULL, pages = NULL, length_chars = NULL, layout_key = NULL, screen_counts = NULL WHERE id = :id")
+    abstract suspend fun clearDerived(id: Long)
 
     /** One batch of the scanner in one transaction: cards appear while the scan runs. */
     @Transaction
-    open suspend fun writeBatch(inserts: List<BookEntity>, updates: List<BookEntity>) {
+    open suspend fun writeBatch(inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long> = emptyList()) {
         if (inserts.isNotEmpty()) insert(inserts)
-        if (updates.isNotEmpty()) update(updates)
+        if (updates.isNotEmpty()) updateFiles(updates)
+        contentChanged.forEach { clearDerived(it) }
     }
 
-    @Query("UPDATE book SET missing = 1 WHERE id IN (:ids)")
-    abstract suspend fun markMissing(ids: List<Long>)
+    @Query("UPDATE book SET missing = :missing WHERE id IN (:ids)")
+    protected abstract suspend fun setMissingPart(ids: List<Long>, missing: Boolean)
+
+    @Transaction
+    open suspend fun setMissing(ids: List<Long>, missing: Boolean) = ids.chunked(ID_PART).forEach { setMissingPart(it, missing) }
+
+    /** Added again from Files: back in the library whatever it was before. */
+    @Query("UPDATE book SET missing = 0, removed = 0 WHERE id = :id")
+    abstract suspend fun bringBack(id: Long)
 
     @Query("SELECT COUNT(*) FROM book WHERE missing = 0 AND removed = 0")
     abstract fun observeCount(): Flow<Int>
@@ -64,32 +85,89 @@ abstract class BookDao {
     @Query("SELECT COUNT(*) FROM book WHERE missing = 0 AND removed = 0")
     abstract suspend fun count(): Int
 
-    /** Books that can show a cover and have none made yet. */
-    @Query("SELECT * FROM book WHERE missing = 0 AND removed = 0 AND cover_file IS NULL ORDER BY opened_at DESC, added_at DESC")
-    abstract suspend fun needingCovers(): List<BookEntity>
+    // --- covers ------------------------------------------------------------
 
-    @Query("UPDATE book SET cover_file = :file, cover_tint = :tint WHERE id = :id")
-    abstract suspend fun setCover(id: Long, file: String, tint: Int?)
+    /** Books that can show a cover and have none made yet, the ones read last first. */
+    @Query("SELECT id FROM book WHERE missing = 0 AND removed = 0 AND cover_file IS NULL ORDER BY opened_at DESC, added_at DESC")
+    abstract suspend fun needingCovers(): List<Long>
+
+    /** Stores a cover drawn from the content with [fingerprint]; nothing happens when the file changed meanwhile. */
+    @Query("UPDATE book SET cover_file = :file, cover_tint = :tint WHERE id = :id AND fingerprint IS :fingerprint")
+    abstract suspend fun setCover(id: Long, fingerprint: String?, file: String, tint: Int?)
+
+    /** How many books use this cover: copies of one book share it. */
+    @Query("SELECT COUNT(*) FROM book WHERE cover_file = :file")
+    abstract suspend fun coverUsers(file: String): Int
+
+    @Query("SELECT DISTINCT cover_file FROM book WHERE cover_file IS NOT NULL AND cover_file != ''")
+    abstract suspend fun coverFiles(): List<String>
 
     @Query("UPDATE book SET pages = :pages, length_chars = :length WHERE id = :id")
     abstract suspend fun setLength(id: Long, pages: Int?, length: Int?)
 
-    /** Mark finished or unread (L04, L05). */
+    // --- the user's columns --------------------------------------------------
+
     @Query("UPDATE book SET status = :status, finished_at = :finishedAt, progress = CASE WHEN :status = 'new' THEN 0 ELSE progress END WHERE id IN (:ids)")
-    abstract suspend fun setStatus(ids: List<Long>, status: String, finishedAt: Long?)
+    protected abstract suspend fun setStatusPart(ids: List<Long>, status: String, finishedAt: Long?)
+
+    /** Mark finished or unread (L04, L05). */
+    @Transaction
+    open suspend fun setStatus(ids: List<Long>, status: String, finishedAt: Long?) =
+        ids.chunked(ID_PART).forEach { setStatusPart(it, status, finishedAt) }
+
+    @Update(entity = BookEntity::class)
+    protected abstract suspend fun updateStatus(rows: List<BookStatusUpdate>)
+
+    /** Undo of [setStatus]: only what it changed goes back to what [rows] held. */
+    @Transaction
+    open suspend fun restoreStatus(rows: List<BookEntity>) =
+        updateStatus(rows.map { BookStatusUpdate(it.id, it.status, it.progress, it.finishedAt) })
 
     @Query("UPDATE book SET removed = :removed WHERE id IN (:ids)")
-    abstract suspend fun setRemoved(ids: List<Long>, removed: Boolean)
+    protected abstract suspend fun setRemovedPart(ids: List<Long>, removed: Boolean)
+
+    @Transaction
+    open suspend fun setRemoved(ids: List<Long>, removed: Boolean) = ids.chunked(ID_PART).forEach { setRemovedPart(it, removed) }
 
     @Query("SELECT * FROM book WHERE id IN (:ids)")
-    abstract suspend fun getAll(ids: List<Long>): List<BookEntity>
+    protected abstract suspend fun getPart(ids: List<Long>): List<BookEntity>
 
-    /** Puts rows back as they were: the Undo of a status change. */
     @Transaction
-    open suspend fun restore(rows: List<BookEntity>) = update(rows)
+    open suspend fun getAll(ids: List<Long>): List<BookEntity> = ids.chunked(ID_PART).flatMap { getPart(it) }
 
     @Query("DELETE FROM book WHERE id IN (:ids)")
-    abstract suspend fun delete(ids: List<Long>)
+    protected abstract suspend fun deletePart(ids: List<Long>)
+
+    @Transaction
+    open suspend fun delete(ids: List<Long>) = ids.chunked(ID_PART).forEach { deletePart(it) }
+
+    // --- the reader ----------------------------------------------------------
+
+    /** The book was opened: it leads the Library's Recent order and its hero card. */
+    @Query("UPDATE book SET opened_at = :now, status = CASE WHEN status = 'new' THEN 'reading' ELSE status END WHERE id = :id")
+    abstract suspend fun markOpened(id: Long, now: Long)
+
+    /** Where the reader is. A finished book stays finished while it is read again. */
+    @Query("UPDATE book SET locator = :locator, progress = :progress, status = CASE WHEN status = 'new' THEN 'reading' ELSE status END WHERE id = :id")
+    abstract suspend fun savePosition(id: Long, locator: String, progress: Double)
+
+    @Query("UPDATE book SET appearance = :appearance WHERE id = :id")
+    abstract suspend fun setAppearance(id: Long, appearance: String?)
+
+    @Query("UPDATE book SET layout_key = :layoutKey, screen_counts = :counts WHERE id = :id")
+    abstract suspend fun setScreenCounts(id: Long, layoutKey: String, counts: String)
+}
+
+@Dao
+interface PasswordDao {
+    @Query("SELECT * FROM password WHERE fingerprint = :fingerprint")
+    suspend fun get(fingerprint: String): PasswordEntity?
+
+    @Upsert
+    suspend fun put(password: PasswordEntity)
+
+    @Query("DELETE FROM password WHERE fingerprint = :fingerprint")
+    suspend fun delete(fingerprint: String)
 }
 
 @Dao
@@ -111,7 +189,10 @@ abstract class ShelfDao {
     abstract fun observeMembership(): Flow<List<BookShelfEntity>>
 
     @Query("SELECT * FROM book_shelf WHERE book_id IN (:bookIds)")
-    abstract suspend fun membership(bookIds: List<Long>): List<BookShelfEntity>
+    protected abstract suspend fun membershipPart(bookIds: List<Long>): List<BookShelfEntity>
+
+    @Transaction
+    open suspend fun membership(bookIds: List<Long>): List<BookShelfEntity> = bookIds.chunked(ID_PART).flatMap { membershipPart(it) }
 
     @Insert
     abstract suspend fun insert(shelf: ShelfEntity): Long
@@ -132,10 +213,23 @@ abstract class ShelfDao {
     abstract suspend fun link(rows: List<BookShelfEntity>)
 
     @Query("DELETE FROM book_shelf WHERE shelf_id = :shelfId AND book_id IN (:bookIds)")
-    abstract suspend fun unlink(shelfId: Long, bookIds: List<Long>)
+    protected abstract suspend fun unlinkPart(shelfId: Long, bookIds: List<Long>)
 
     @Query("DELETE FROM book_shelf WHERE book_id IN (:bookIds)")
-    abstract suspend fun unlinkAll(bookIds: List<Long>)
+    protected abstract suspend fun unlinkAllPart(bookIds: List<Long>)
+
+    /** Switches an automatic shelf on or off (L10). */
+    @Query("UPDATE shelf SET enabled = :enabled WHERE id = :id")
+    abstract suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    /** Makes the automatic shelves that are not there yet: key ([AutoShelf]) to name, in this order. */
+    @Transaction
+    open suspend fun ensureAuto(names: Map<String, String>, enabled: Boolean = true) {
+        val have = all().mapNotNull { it.auto }.toSet()
+        for ((key, name) in names) {
+            if (key !in have) insert(ShelfEntity(name = name, position = nextPosition(), auto = key, enabled = enabled))
+        }
+    }
 
     /** A new custom shelf at the end. */
     @Transaction
@@ -156,14 +250,14 @@ abstract class ShelfDao {
     open suspend fun applyShelves(bookIds: List<Long>, add: List<Long>, remove: List<Long>): List<BookShelfEntity> {
         val before = membership(bookIds)
         link(add.flatMap { s -> bookIds.map { BookShelfEntity(it, s) } })
-        remove.forEach { unlink(it, bookIds) }
+        remove.forEach { shelf -> bookIds.chunked(ID_PART).forEach { unlinkPart(shelf, it) } }
         return before
     }
 
     /** Undo of [applyShelves]: the books' membership as it was. */
     @Transaction
     open suspend fun restoreMembership(bookIds: List<Long>, before: List<BookShelfEntity>) {
-        unlinkAll(bookIds)
+        bookIds.chunked(ID_PART).forEach { unlinkAllPart(it) }
         link(before)
     }
 
@@ -182,21 +276,28 @@ abstract class ShelfDao {
 }
 
 @Dao
-interface FolderDao {
+abstract class FolderDao {
     @Upsert
-    suspend fun upsert(folders: List<FolderEntity>)
+    abstract suspend fun upsert(folders: List<FolderEntity>)
+
+    /** The folders of a full scan in place of the last one's; chosen folders stay. */
+    @Transaction
+    open suspend fun replaceFound(folders: List<FolderEntity>) {
+        clearFound()
+        upsert(folders)
+    }
 
     @Query("SELECT * FROM folder ORDER BY book_count DESC, label")
-    fun observeAll(): Flow<List<FolderEntity>>
+    abstract fun observeAll(): Flow<List<FolderEntity>>
 
     @Query("SELECT * FROM folder WHERE chosen_by_user = 1")
-    suspend fun chosen(): List<FolderEntity>
+    abstract suspend fun chosen(): List<FolderEntity>
 
     @Query("DELETE FROM folder WHERE chosen_by_user = 0")
-    suspend fun clearFound()
+    abstract suspend fun clearFound()
 
     @Query("DELETE FROM folder WHERE path = :path")
-    suspend fun delete(path: String)
+    abstract suspend fun delete(path: String)
 }
 
 @Dao

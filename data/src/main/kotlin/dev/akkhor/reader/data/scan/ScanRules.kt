@@ -47,13 +47,20 @@ object ScanRules {
         return r == "android/data" || r == "android/obb"
     }
 
-    /** Folder walker for File trees with All files access or the old storage permission. */
-    fun walk(root: File, formats: Set<String> = ALL): Sequence<FoundFile> = sequence {
+    /**
+     * Folder walker for File trees with All files access or the old storage
+     * permission. A folder that cannot be listed goes to [unlisted].
+     */
+    fun walk(root: File, formats: Set<String> = ALL, unlisted: Unlisted = Unlisted()): Sequence<FoundFile> = sequence {
         val stack = ArrayDeque<File>()
         stack.addLast(root)
         while (stack.isNotEmpty()) {
             val dir = stack.removeLast()
-            val children = dir.listFiles() ?: continue
+            val children = dir.listFiles()
+            if (children == null) {
+                unlisted.folder(dir.path)
+                continue
+            }
             val relative = dir.relativeTo(root).invariantSeparatorsPath
             val label = relative.ifEmpty { root.name }
             for (child in children.sortedBy { it.name }) {
@@ -95,4 +102,10 @@ data class FoundFile(
     val mtime: Long,
     /** The chosen folder (SAF tree) the file is in, if any. */
     val treeUri: String? = null,
-)
+) {
+    /**
+     * Whether size and date can tell a changed file. Some providers give
+     * neither (stored as 0); such a file is compared by its fingerprint.
+     */
+    val isDated: Boolean get() = size > 0 && mtime > 0
+}

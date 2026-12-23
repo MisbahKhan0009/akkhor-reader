@@ -12,6 +12,15 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
+    <!-- WorkManager brings these for network constraints, restarts and
+         foreground work. The app uses none of them: jobs run through the
+         system's job scheduler, and a scan starts at each launch anyway.
+         WAKE_LOCK stays. CI fails on any permission outside its list
+         (scripts/guard.py). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+
     <application
         android:name=".AkkhorApplication"
         android:icon="@mipmap/ic_launcher"

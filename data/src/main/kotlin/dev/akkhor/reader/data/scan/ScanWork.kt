@@ -18,43 +18,84 @@ import androidx.work.workDataOf
 import dev.akkhor.reader.data.covers.CoverWorker
 import dev.akkhor.reader.data.db.AkkhorDatabase
 import dev.akkhor.reader.data.db.BookEntity
+import dev.akkhor.reader.data.db.BookFileUpdate
 import dev.akkhor.reader.data.db.FolderEntity
 import dev.akkhor.reader.data.db.ScanRow
 import dev.akkhor.reader.data.settings.ScanScope
 import dev.akkhor.reader.data.settings.Settings
 import dev.akkhor.reader.engine.Engine
+import dev.akkhor.reader.engine.EngineError
+import dev.akkhor.reader.engine.PeekInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** The scanner's Room side. */
 class RoomScanStore(private val db: AkkhorDatabase) : ScanStore {
     override suspend fun rows(): List<ScanRow> = db.books().scanRows()
     override suspend fun get(id: Long): BookEntity? = db.books().get(id)
-    override suspend fun missingTwin(fingerprint: String, size: Long): BookEntity? = db.books().missingTwin(fingerprint, size)
-    override suspend fun write(inserts: List<BookEntity>, updates: List<BookEntity>) = db.books().writeBatch(inserts, updates)
-    override suspend fun markMissing(ids: List<Long>) = db.books().markMissing(ids)
-    override suspend fun saveFolders(folders: List<FolderEntity>) {
-        db.folders().clearFound()
-        db.folders().upsert(folders)
-    }
+    override suspend fun write(inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>) =
+        db.books().writeBatch(inserts, updates, contentChanged)
+    override suspend fun setMissing(ids: List<Long>, missing: Boolean) = db.books().setMissing(ids, missing)
+    override suspend fun bringBack(id: Long) = db.books().bringBack(id)
+    override suspend fun byPath(path: String): Long? = db.books().byPath(path)?.id
+    override suspend fun saveFolders(folders: List<FolderEntity>, all: Boolean) =
+        if (all) db.folders().replaceFound(folders) else db.folders().upsert(folders)
 }
 
 /** Fingerprint and peek through the engine, for files and for documents in chosen folders. */
 class EngineInspector(private val context: Context) : Inspector {
     override suspend fun inspect(file: FoundFile): Inspection {
         if (!file.path.startsWith("content:")) {
-            val peek = Engine.peek(file.path)
-            val fingerprint = runCatching { Engine.fingerprint(file.path) }.getOrNull()
-            return Inspection(fingerprint, peek.formatId, peek.supported, peek.isProtected, peek.needsPassword, peek.title, peek.authors, peek.language, peek.hasCover)
+            return look({ Engine.fingerprint(file.path) }, { Engine.peek(file.path) })
         }
         val pfd = context.contentResolver.openFileDescriptor(Uri.parse(file.path), "r")
             ?: throw java.io.FileNotFoundException(file.path)
-        return pfd.use {
-            val peek = Engine.peek(it, file.name)
-            // A pipe from a streaming provider has no fingerprint (kind 10).
-            val fingerprint = runCatching { Engine.fingerprint(it) }.getOrNull()
-            Inspection(fingerprint, peek.formatId, peek.supported, peek.isProtected, peek.needsPassword, peek.title, peek.authors, peek.language, peek.hasCover)
+        return pfd.use { look({ Engine.fingerprint(it) }, { Engine.peek(it, file.name) }) }
+    }
+
+    /**
+     * A damaged file has no peek but still has its content's name, and a
+     * pipe from a streaming provider has a peek but no fingerprint (kind
+     * 10). Only a file that gives neither counts as unreadable.
+     */
+    private suspend fun look(fingerprint: suspend () -> String, peek: suspend () -> PeekInfo): Inspection {
+        val content = try {
+            fingerprint()
+        } catch (e: EngineError) {
+            null
+        }
+        val p = try {
+            peek()
+        } catch (e: EngineError) {
+            if (content == null) throw e
+            return Inspection(content, null, true, false, false, null, emptyList(), null, false)
+        }
+        return Inspection(content, p.formatId, p.supported, p.isProtected, p.needsPassword, p.title, p.authors, p.language, p.hasCover)
+    }
+}
+
+/** Whether a file or a document is still there. */
+class DevicePresence(private val context: Context) : Presence {
+    override suspend fun isThere(path: String): Boolean? {
+        if (!path.startsWith("content:")) {
+            // Without access the phone hides files from the app: not proof that one is gone.
+            return if (File(path).exists()) true else if (StorageAccess.hasDeviceAccess(context)) false else null
+        }
+        return try {
+            context.contentResolver.query(Uri.parse(path), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+                ?.use { it.moveToFirst() }
+        } catch (e: java.io.FileNotFoundException) {
+            false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            // How document providers report a document they no longer have.
+            if (generateSequence(e as Throwable) { it.cause }.any { it is java.io.FileNotFoundException } || e.message?.contains("FileNotFound") == true) false else null
+        } catch (e: Exception) {
+            null
         }
     }
 }
@@ -69,17 +110,45 @@ object StorageAccess {
             context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
 
-    /** The roots of the whole-device scan: the phone's storage and any card. */
+    /**
+     * The roots of the whole-device scan: the phone's storage and any
+     * card, each once, whatever path the phone gives it.
+     */
     fun deviceRoots(context: Context): List<File> {
-        val roots = LinkedHashSet<File>()
+        val roots = ArrayList<File>()
         @Suppress("DEPRECATION")
         roots += Environment.getExternalStorageDirectory()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             context.getSystemService(StorageManager::class.java)?.storageVolumes?.forEach { v ->
                 v.directory?.let { roots += it }
             }
+        } else {
+            // Before Android 11 a card is known by the app's own folder on it: <card>/Android/data/<app>/files.
+            context.getExternalFilesDirs(null).filterNotNull().forEach { dir ->
+                val root = dir.path.substringBefore("/Android/data/", "")
+                if (root.isNotEmpty()) roots += File(root)
+            }
         }
-        return roots.filter { it.isDirectory }
+        return roots.filter { it.isDirectory }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.path) }
+    }
+
+    /**
+     * The plain folder behind a chosen one on the phone's storage or a
+     * card, so that with device access its books keep one path. Null for
+     * other providers (cloud storage, for example).
+     */
+    fun folderOf(context: Context, tree: Uri): File? {
+        if (tree.authority != "com.android.externalstorage.documents") return null
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        val volume = id.substringBefore(':')
+        val relative = id.substringAfter(':', "")
+        @Suppress("DEPRECATION")
+        val root = when (volume) {
+            "primary" -> Environment.getExternalStorageDirectory()
+            "home" -> File(Environment.getExternalStorageDirectory(), "Documents")
+            else -> File("/storage/$volume")
+        }
+        return (if (relative.isEmpty()) root else File(root, relative)).takeIf { it.isDirectory }
     }
 
     /** The chosen folders this app still holds a grant for. */
@@ -91,7 +160,12 @@ private class TreeChild(val id: String, val name: String, val dir: Boolean, val 
 
 /** Walks a chosen folder (SAF tree) with DocumentsContract queries; same skip rules as files. */
 class TreeWalker(private val context: Context) {
-    fun walk(tree: Uri, formats: Set<String>): Sequence<FoundFile> = sequence {
+    /**
+     * [walked] holds the folders already listed in this scan: a folder
+     * chosen inside another chosen one is not listed twice. When any part
+     * does not answer, the tree goes to [unlisted].
+     */
+    fun walk(tree: Uri, formats: Set<String>, unlisted: Unlisted = Unlisted(), walked: MutableSet<String> = HashSet()): Sequence<FoundFile> = sequence {
         val resolver = context.contentResolver
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val rootName = rootId.substringAfterLast(':').substringAfterLast('/').ifEmpty { rootId }
@@ -106,9 +180,10 @@ class TreeWalker(private val context: Context) {
         )
         while (stack.isNotEmpty()) {
             val (docId, label, relative) = stack.removeLast()
+            if (!walked.add("${tree.authority}/$docId")) continue
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
             val list = ArrayList<TreeChild>()
-            runCatching {
+            val listed = runCatching {
                 resolver.query(children, columns, null, null, null)?.use { c ->
                     while (c.moveToNext()) {
                         val mime = c.getString(2) ?: ""
@@ -120,9 +195,16 @@ class TreeWalker(private val context: Context) {
                             mtime = if (c.isNull(4)) 0L else c.getLong(4),
                         )
                     }
-                }
+                    // A cloud provider may still be fetching the rest.
+                    c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) != true
+                } ?: false
+            }.getOrDefault(false)
+            if (!listed) unlisted.tree(tree.toString())
+            if (list.any { !it.dir && it.name == ".nomedia" } && relative.isNotEmpty()) {
+                // Skipped here, but not when the user chose this very folder.
+                walked -= "${tree.authority}/$docId"
+                continue
             }
-            if (list.any { !it.dir && it.name == ".nomedia" } && relative.isNotEmpty()) continue
             for (child in list.sortedBy { it.name }) {
                 if (child.dir) {
                     val rel = if (relative.isEmpty()) child.name else "$relative/${child.name}"
@@ -160,17 +242,30 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val settings = Settings(context).current()
         val db = AkkhorDatabase.get(context)
         val formats = settings.formats
-        val files: Sequence<FoundFile> = when {
-            settings.scope == ScanScope.DEVICE && StorageAccess.hasDeviceAccess(context) ->
-                StorageAccess.deviceRoots(context).asSequence().flatMap { ScanRules.walk(it, formats) }
-            else -> {
-                val granted = StorageAccess.grantedTrees(context)
-                val trees = db.folders().chosen().map { it.path }.filter { it in granted }
-                trees.asSequence().flatMap { TreeWalker(context).walk(Uri.parse(it), formats) }
-            }
+        val unlisted = Unlisted()
+        val device = settings.scope == ScanScope.DEVICE && StorageAccess.hasDeviceAccess(context)
+        // The device is the scope but the access is gone: its books stay as
+        // they are, and one also found in a chosen folder moves there.
+        if (settings.scope == ScanScope.DEVICE && !device) unlisted.allFiles()
+        val granted = StorageAccess.grantedTrees(context)
+        val (open, closed) = db.folders().chosen().map { it.path }.partition { it in granted }
+        closed.forEach { unlisted.tree(it) }
+        val roots = if (device) StorageAccess.deviceRoots(context).toMutableList() else mutableListOf()
+        val trees = ArrayList<Uri>()
+        // Outer folders first, so a folder chosen inside another adds only what the outer walk skipped.
+        for (tree in open.map(Uri::parse).sortedBy { DocumentsContract.getTreeDocumentId(it).length }) {
+            val folder = if (device) StorageAccess.folderOf(context, tree) else null
+            if (folder != null) roots += folder else trees += tree
         }
+        val walked = HashSet<String>()
+        val files = roots.asSequence().flatMap { ScanRules.walk(it, formats, unlisted) } +
+            trees.asSequence().flatMap { TreeWalker(context).walk(it, formats, unlisted, walked) }
         var last = 0L
-        val result = Scanner(RoomScanStore(db), EngineInspector(context)).scan(files, full = true) { p ->
+        val result = Scanner(RoomScanStore(db), EngineInspector(context), DevicePresence(context)).scan(
+            files,
+            unlisted,
+            canSweep = { !device || StorageAccess.hasDeviceAccess(context) },
+        ) { p ->
             val t = System.currentTimeMillis()
             if (p.done || t - last >= 250) {
                 last = t
@@ -252,41 +347,41 @@ object Scans {
 /** Folders the user chose (SAF trees) and books opened from Files. */
 object ChosenFolders {
     /**
-     * Keeps read access to [tree] across restarts, stores it as a chosen
-     * folder and makes chosen folders the scan scope.
+     * Keeps read access to [tree] across restarts and stores it as a
+     * chosen folder. With access to the whole device both are scanned;
+     * without it the chosen folders are the scan scope.
      */
-    suspend fun add(context: Context, tree: Uri) {
+    suspend fun add(context: Context, tree: Uri) = withContext(Dispatchers.IO) {
         context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val id = DocumentsContract.getTreeDocumentId(tree)
         val label = id.substringAfterLast(':').ifEmpty { id }
         AkkhorDatabase.get(context).folders().upsert(listOf(FolderEntity(path = tree.toString(), label = label, chosenByUser = true)))
-        Settings(context).setScope(ScanScope.FOLDERS)
+        if (!StorageAccess.hasDeviceAccess(context)) Settings(context).setScope(ScanScope.FOLDERS)
     }
 
     /**
      * A book opened from Files (L07 "+"): keeps read access, adds it to the
-     * library, and returns its row id. Covers follow.
+     * library, or brings it back when the library has it already
+     * ([Scanner.add]), and returns its row id. Covers follow.
      */
-    suspend fun addDocument(context: Context, uri: Uri): Long? {
+    suspend fun addDocument(context: Context, uri: Uri): Long? = withContext(Dispatchers.IO) {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "book"
         var size = 0L
         var mtime = 0L
-        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { i -> c.getString(i)?.let { name = it } }
-                c.getColumnIndex(android.provider.OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
-                c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED).takeIf { it >= 0 && !c.isNull(it) }?.let { mtime = c.getLong(it) }
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { i -> c.getString(i)?.let { name = it } }
+                    c.getColumnIndex(android.provider.OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+                    c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED).takeIf { it >= 0 && !c.isNull(it) }?.let { mtime = c.getLong(it) }
+                }
             }
         }
         val format = ScanRules.formatOf(name) ?: "pdf"
         val file = FoundFile(path = uri.toString(), name = name, folder = "Files", folderKey = "files", extFormat = format, size = size, mtime = mtime)
-        val db = AkkhorDatabase.get(context)
-        db.books().byPath(file.path)?.let { return it.id }
-        Scanner(RoomScanStore(db), EngineInspector(context)).scan(sequenceOf(file), full = false)
-        startCoversAfter(context)
-        return db.books().byPath(file.path)?.id
+        val id = Scanner(RoomScanStore(AkkhorDatabase.get(context)), EngineInspector(context), DevicePresence(context)).add(file)
+        Scans.startCovers(context)
+        id
     }
-
-    private fun startCoversAfter(context: Context) = Scans.startCovers(context)
 }
