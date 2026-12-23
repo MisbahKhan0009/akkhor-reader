@@ -78,12 +78,57 @@
     <string name="layout_list">सूची</string>
     <string name="menu_select">चुनें</string>
     <string name="selected_count">%s चुनी गईं</string>
-    <string name="action_remove">हटाएँ</string>
-    <string name="action_finished">पूरी चिह्नित</string>
     <string name="menu_delete_file">फ़ाइल हटाएँ</string>
     <string name="delete_title">यह फ़ाइल हटाएँ?</string>
     <string name="delete_body">%2$s फ़ोल्डर की %1$s इस फ़ोन से हट जाएगी, पढ़ने की जगह के साथ। इसे वापस नहीं किया जा सकता।</string>
     <string name="cancel">रद्द करें</string>
     <string name="delete">हटाएँ</string>
     <string name="delete_failed">फ़ाइल हटाई नहीं जा सकी।</string>
+    <string name="menu_share">शेयर करें</string>
+    <string name="menu_show_in_folder">फ़ोल्डर में दिखाएँ</string>
+    <string name="toast_share_failed">शेयर नहीं हो सका। शायद फ़ाइल कहीं और रखी गई है।</string>
+    <string name="toast_share_limit">एक बार में ज़्यादा से ज़्यादा %s किताबें शेयर करें।</string>
+    <string name="toast_folder_failed">फ़ाइल ऐप यह फ़ोल्डर नहीं दिखा सका।</string>
+    <string name="select_title">किताबें चुनें</string>
+    <string name="select_done">चुनना पूरा हुआ</string>
+    <string name="select_all">सभी चुनें</string>
+    <string name="select_none">कुछ न चुनें</string>
+    <string name="shelf_some_here">%2$s में से %1$s पहले से यहाँ हैं</string>
+    <string name="shelf_all_here">पहले से यहाँ है</string>
+    <string name="shelf_will_remove">इस शेल्फ़ से हटेगी</string>
+    <string name="shelves_back">लाइब्रेरी पर वापस</string>
+    <string name="shelves_hint">नाम बदलने के लिए नाम पर टैप करें। लाइब्रेरी में शेल्फ़ का क्रम बदलने के लिए खींचें। शेल्फ़ हटाने के लिए बाईं ओर स्वाइप करें; किताबें रहेंगी।</string>
+    <string name="shelves_mine">मेरी शेल्फ़</string>
+    <string name="shelves_auto">लाइब्रेरी की अपने आप बनी शेल्फ़</string>
+    <string name="shelf_rename">%s का नाम बदलें</string>
+    <string name="shelf_reorder">%s की जगह बदलें, ऊपर या नीचे खींचें</string>
+    <string name="shelf_move_up">ऊपर ले जाएँ</string>
+    <string name="shelf_move_down">नीचे ले जाएँ</string>
+    <string name="deleting">हटाई जा रही है</string>
+    <string name="delete_changed">पिछली खोज के बाद यह फ़ाइल बदल गई है, इसलिए कुछ नहीं हटाया गया। इसे बंद करके थोड़ी देर में फिर कोशिश करें।</string>
+    <string name="delete_not_there">फ़ाइल अब वहाँ नहीं है, इसलिए कुछ नहीं हटाया गया।</string>
+    <plurals name="select_share">
+        <item quantity="one">%s किताब शेयर करें</item>
+        <item quantity="other">%s किताबें शेयर करें</item>
+    </plurals>
+    <plurals name="select_shelf">
+        <item quantity="one">%s किताब शेल्फ़ में जोड़ें</item>
+        <item quantity="other">%s किताबें शेल्फ़ में जोड़ें</item>
+    </plurals>
+    <plurals name="select_finished">
+        <item quantity="one">%s किताब को पूरी हुई चिह्नित करें</item>
+        <item quantity="other">%s किताबों को पूरी हुई चिह्नित करें</item>
+    </plurals>
+    <plurals name="select_remove">
+        <item quantity="one">%s किताब लाइब्रेरी से हटाएँ</item>
+        <item quantity="other">%s किताबें लाइब्रेरी से हटाएँ</item>
+    </plurals>
+    <plurals name="shelf_sheet_title">
+        <item quantity="one">%s किताब शेल्फ़ में जोड़ें</item>
+        <item quantity="other">%s किताबें शेल्फ़ में जोड़ें</item>
+    </plurals>
+    <plurals name="shelf_will_add">
+        <item quantity="one">जोड़ी जाएगी</item>
+        <item quantity="other">सभी %s जोड़ी जाएँगी</item>
+    </plurals>
 </resources>

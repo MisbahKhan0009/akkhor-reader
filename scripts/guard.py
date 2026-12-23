@@ -28,6 +28,7 @@ INTERNET = re.compile(r"android\.permission\.INTERNET\b")
 # docs/PLAN.md, never a side effect of a library.
 ALLOWED = {
     "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
     "android.permission.WAKE_LOCK",
 }

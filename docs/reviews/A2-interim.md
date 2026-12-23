@@ -41,3 +41,29 @@ No path deletes a user's file except L12, and L12 asks first; Remove only sets `
 But the library does not yet keep a book's identity, which is the A2 data promise. Three red findings lose a reader's state or a book without touching the file: a book added from Files disappears at the next launch and cannot be added back (#1); a file moved between two launches becomes a new row and its progress, status and shelves stay on an orphaned missing row (#2); switching between chosen folders and the whole device does the same to every book (#3). The tests miss them because the only relink test deletes, scans, restores, scans. Fix these, with one-scan-move, Files-book and scope-switch tests, before A2 is ticked, and before A3 starts writing reading positions, since #9 (the scanner overwriting whole rows) would then revert reading progress.
 
 Next in order: #4 (mass missing on an unlisted folder), #5 (999-variable limit on API 26 to 30), #7 (sorting and folding on the main thread on every recomposition), #8 (strip the WorkManager permissions after a device test), #6 (get one full smoke run on a device).
+
+## Data findings, second session (2026-12-23)
+
+Fixed in `10d9a1a` and `dd4c173`, on `main`. CI run 51371468077 is green,
+its emulator walk included (debug, release and dark mode).
+
+| # | What was done | Checked by |
+|---|---|---|
+| 1 | Books added from Files are asked for one by one, not swept; adding one again brings its row back, also when missing or removed | scanner tests |
+| 2, 3 | A file without a row waits until the walk ends, then takes the row of the book with the same content that was not seen; same names pair first | scanner tests: a move within one scan, both scope switches, copies |
+| 4 | Folders and providers that do not answer are kept apart from empty ones; no sweep when access is lost | scanner tests; a real detached provider is untried |
+| 5 | Lists of ids are cut into parts of 500 | DAO test with 2,000 books (the test's SQLite has a higher limit than Android 8 to 10) |
+| 6 | The walk passes on this run. Why the emulator died before is still not known | CI |
+| 8 | Network state, boot and foreground service permissions removed; WAKE_LOCK stays; CI has a fixed list | release APK's permissions; scan and covers ran on Android 14. Android 8 is untried |
+| 9 | The scanner writes only the file's columns | scanner and DAO tests |
+| 11 | Undo of finished or unread writes only status, date and progress | DAO test |
+| 17 | Files without size or date are compared by content | scanner test |
+| 18 | Covers are read one row at a time. First scan of a very large library is not measured | reading |
+| 19 | Failures that may pass are tried again after the next scan; unused covers are deleted | reading only |
+| 20 | Choosing a folder no longer drops the device scan | reading only |
+| 21 | Adding a book or folder runs off the main thread | reading only |
+| 26 | A folder chosen inside another is listed once. The limit on kept grants is not reported yet | reading only |
+| 27 | Device roots compared by real path; cards are walked on Android 8 to 10 | reading only |
+
+Books on a memory card that is taken out leave the Library and come back
+with their place when the card does.

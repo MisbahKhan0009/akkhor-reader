@@ -79,12 +79,57 @@
     <string name="layout_list">List</string>
     <string name="menu_select">Select</string>
     <string name="selected_count">%s selected</string>
-    <string name="action_remove">Remove</string>
-    <string name="action_finished">Mark finished</string>
     <string name="menu_delete_file">Delete file</string>
     <string name="delete_title">Delete this file?</string>
     <string name="delete_body">%1$s in %2$s will be deleted from this phone, with its reading place. This cannot be undone.</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
     <string name="delete_failed">The file could not be deleted.</string>
+    <string name="menu_share">Share</string>
+    <string name="menu_show_in_folder">Show in folder</string>
+    <string name="toast_share_failed">This could not be shared. The file may have moved.</string>
+    <string name="toast_share_limit">Share up to %s books at a time.</string>
+    <string name="toast_folder_failed">The Files app could not show this folder.</string>
+    <string name="select_title">Select books</string>
+    <string name="select_done">Done selecting</string>
+    <string name="select_all">Select all</string>
+    <string name="select_none">Select none</string>
+    <string name="shelf_some_here">%1$s of %2$s already here</string>
+    <string name="shelf_all_here">Already here</string>
+    <string name="shelf_will_remove">Will be taken off this shelf</string>
+    <string name="shelves_back">Back to library</string>
+    <string name="shelves_hint">Tap a name to rename it. Drag to change the order of the chips in Library. Swipe left to delete a shelf; its books stay.</string>
+    <string name="shelves_mine">My shelves</string>
+    <string name="shelves_auto">Automatic shelves in Library</string>
+    <string name="shelf_rename">Rename %s</string>
+    <string name="shelf_reorder">Reorder %s, drag up or down</string>
+    <string name="shelf_move_up">Move up</string>
+    <string name="shelf_move_down">Move down</string>
+    <string name="deleting">Deleting</string>
+    <string name="delete_changed">This file has changed since the last scan, so nothing was deleted. Close this and try again in a moment.</string>
+    <string name="delete_not_there">The file is not there any more, so nothing was deleted.</string>
+    <plurals name="select_share">
+        <item quantity="one">Share %s book</item>
+        <item quantity="other">Share %s books</item>
+    </plurals>
+    <plurals name="select_shelf">
+        <item quantity="one">Add %s book to a shelf</item>
+        <item quantity="other">Add %s books to a shelf</item>
+    </plurals>
+    <plurals name="select_finished">
+        <item quantity="one">Mark %s book finished</item>
+        <item quantity="other">Mark %s books finished</item>
+    </plurals>
+    <plurals name="select_remove">
+        <item quantity="one">Remove %s book from library</item>
+        <item quantity="other">Remove %s books from library</item>
+    </plurals>
+    <plurals name="shelf_sheet_title">
+        <item quantity="one">Add %s book to shelves</item>
+        <item quantity="other">Add %s books to shelves</item>
+    </plurals>
+    <plurals name="shelf_will_add">
+        <item quantity="one">Will be added</item>
+        <item quantity="other">All %s will be added</item>
+    </plurals>
 </resources>

@@ -25,4 +25,6 @@
         <item quantity="other">আরও %sটি ফোল্ডার</item>
     </plurals>
     <string name="onb_open_library">লাইব্রেরি খুলুন</string>
+    <string name="onb_look_everywhere">বই খুঁজুন</string>
+    <string name="onb_access_given">অক্ষর এই ফোনের ফাইল আগে থেকেই পড়তে পারে।</string>
 </resources>
