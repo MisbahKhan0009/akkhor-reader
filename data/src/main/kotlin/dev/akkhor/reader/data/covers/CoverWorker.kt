@@ -13,6 +13,7 @@ import dev.akkhor.reader.engine.Engine
 import dev.akkhor.reader.engine.EngineError
 import kotlinx.coroutines.CancellationException
 import java.io.File
+import java.io.FileNotFoundException
 
 /** Where covers live: `files/covers/<fingerprint>.webp`. */
 object Covers {
@@ -41,21 +42,44 @@ class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val books = db.books().needingCovers()
         val bitmap = Bitmap.createBitmap(Covers.WIDTH, Covers.HEIGHT, Bitmap.Config.ARGB_8888)
         try {
-            for (book in books) {
+            for (id in books) {
                 if (isStopped) break
+                // Read one at a time: the list can be long, and a row may have changed by now.
+                val book = db.books().get(id)?.takeIf { it.coverFile == null && !it.missing } ?: continue
                 try {
                     makeCover(db, book, bitmap)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // A book that will not draw gets the title card; opening it shows the error.
-                    db.books().setCover(book.id, Covers.NONE, CoverTint.fromTitle(book.displayTitle))
+                    // A file that could not be read now is tried again after
+                    // the next scan. A book that will not draw gets the title
+                    // card; opening it shows the error.
+                    if (!mayPass(e)) noCover(db, book)
                 }
             }
+            if (!isStopped) sweep(db)
         } finally {
             bitmap.recycle()
         }
         return Result.success()
+    }
+
+    /** Whether trying again later can help: the file or its provider did not answer, or memory was short. */
+    private fun mayPass(e: Exception): Boolean = when (e) {
+        is EngineError -> e is EngineError.Io || e is EngineError.NotFound || e is EngineError.Cancelled
+        else -> true
+    }
+
+    private suspend fun noCover(db: AkkhorDatabase, book: BookEntity) =
+        db.books().setCover(book.id, book.fingerprint, Covers.NONE, CoverTint.fromTitle(book.displayTitle))
+
+    /** Deletes covers no book uses any more: left behind when a book's content changes. New files are left alone. */
+    private suspend fun sweep(db: AkkhorDatabase) {
+        val used = db.books().coverFiles().toSet()
+        val old = System.currentTimeMillis() - 60 * 60 * 1000
+        Covers.dir(applicationContext).listFiles()?.forEach { f ->
+            if (f.name !in used && f.lastModified() < old) f.delete()
+        }
     }
 
     private suspend fun makeCover(db: AkkhorDatabase, book: BookEntity, bitmap: Bitmap) {
@@ -66,11 +90,12 @@ class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             else -> try {
                 openCover(db, book, bitmap)
             } catch (e: EngineError) {
+                if (mayPass(e)) throw e
                 peekCover(book, bitmap)
             }
         }
         if (drawn == null || drawn.width <= 0 || drawn.height <= 0) {
-            db.books().setCover(book.id, Covers.NONE, CoverTint.fromTitle(book.displayTitle))
+            noCover(db, book)
             return
         }
         val w = drawn.width.coerceAtMost(bitmap.width)
@@ -95,7 +120,7 @@ class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         } finally {
             if (cropped !== bitmap) cropped.recycle()
         }
-        db.books().setCover(book.id, name, tint)
+        db.books().setCover(book.id, book.fingerprint, name, tint)
     }
 
     private suspend fun openCover(db: AkkhorDatabase, book: BookEntity, bitmap: Bitmap): DrawnSize? {
@@ -110,7 +135,7 @@ class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         return if (!book.path.startsWith("content:")) {
             Engine.withBook(book.path, block = draw)
         } else {
-            val pfd = applicationContext.contentResolver.openFileDescriptor(Uri.parse(book.path), "r") ?: return null
+            val pfd = applicationContext.contentResolver.openFileDescriptor(Uri.parse(book.path), "r") ?: throw FileNotFoundException(book.path)
             pfd.use { Engine.withBook(it, book.name, block = draw) }
         }
     }
@@ -119,7 +144,7 @@ class CoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         if (!book.path.startsWith("content:")) {
             Engine.renderPeekCover(book.path, bitmap)
         } else {
-            val pfd = applicationContext.contentResolver.openFileDescriptor(Uri.parse(book.path), "r") ?: return null
+            val pfd = applicationContext.contentResolver.openFileDescriptor(Uri.parse(book.path), "r") ?: throw FileNotFoundException(book.path)
             pfd.use { Engine.renderPeekCover(it, book.name, bitmap) }
         }
 }

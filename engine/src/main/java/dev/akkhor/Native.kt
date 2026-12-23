@@ -192,7 +192,9 @@ object Native {
      *  partial file is deleted). Call it again until 1, off the UI thread. */
     external fun pdfWriteNext(export: Long): Float
 
-    /** Stops an export and deletes its partial file; harmless after 1. */
+    /** Stops an export and deletes its partial file; harmless after 1.
+     *  Never waits: a step running on another thread ends, sees the cancel
+     *  and deletes what it wrote, even a file it has just finished. */
     external fun pdfWriteCancel(export: Long)
 
     // --- reflowed text (EPUB, TXT, PDF reflow) -------------------------
@@ -231,8 +233,10 @@ object Native {
     /** Draws the whole picture `id` of screen `screen` fitted into
      *  `bitmap` (top left, its shape kept, the rest cleared) at the
      *  bitmap's size: for zoom, use a bigger bitmap (PDF regions are
-     *  drawn from the page at that scale, so 3x stays sharp). Returns
-     *  (width shl 32) or height of what was drawn; -1 on error. */
+     *  drawn from the page at that scale, so 3x stays sharp). Keep the
+     *  bitmap to about the screen's size times the zoom, at most 4096 px
+     *  a side. Returns (width shl 32) or height of what was drawn; -1 on
+     *  error. */
     external fun renderPicture(handle: Long, screen: Int, id: Int, bitmap: Bitmap): Long
 
     /** The paragraphs on screen `screen`, in reading order, JSON [{start,
@@ -257,7 +261,7 @@ object Native {
      *  app should not open), `start`/
      *  `end` the link's own text, `note` the target's text (up to 1,000
      *  characters) when the link is a footnote, for a pop-up. Taps within
-     *  24 px of a link on its line count. */
+     *  24 px of a link on its line count, and taps on a linked picture. */
     external fun linkAt(handle: Long, page: Int, x: Float, y: Float): String?
     external fun selectionRects(handle: Long, page: Int, start: Long, end: Long): FloatArray
     external fun textBetween(handle: Long, start: Long, end: Long): String?

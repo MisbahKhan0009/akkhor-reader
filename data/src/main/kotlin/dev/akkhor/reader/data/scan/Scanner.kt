@@ -1,6 +1,7 @@
 package dev.akkhor.reader.data.scan
 
 import dev.akkhor.reader.data.db.BookEntity
+import dev.akkhor.reader.data.db.BookFileUpdate
 import dev.akkhor.reader.data.db.FolderEntity
 import dev.akkhor.reader.data.db.ScanRow
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,17 +27,63 @@ fun interface Inspector {
     suspend fun inspect(file: FoundFile): Inspection
 }
 
+/** Asks whether one file is still there, without a walk: books added from Files, and the old place of a moved book. */
+fun interface Presence {
+    /** True or false when it is known; null when nobody can tell now (no access, a provider that does not answer). */
+    suspend fun isThere(path: String): Boolean?
+}
+
 /** Where the scanner keeps books: Room in the app, a map in tests. */
 interface ScanStore {
     suspend fun rows(): List<ScanRow>
     suspend fun get(id: Long): BookEntity?
-    suspend fun missingTwin(fingerprint: String, size: Long): BookEntity?
 
-    /** One transaction per batch. */
-    suspend fun write(inserts: List<BookEntity>, updates: List<BookEntity>)
-    suspend fun markMissing(ids: List<Long>)
-    suspend fun saveFolders(folders: List<FolderEntity>)
+    /** One transaction per batch. [contentChanged]: rows whose cover and lengths have to be made again. */
+    suspend fun write(inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>)
+    suspend fun setMissing(ids: List<Long>, missing: Boolean)
+
+    /** Back in the library: neither missing nor removed. */
+    suspend fun bringBack(id: Long)
+    suspend fun byPath(path: String): Long?
+
+    /** The folders found; [all] when the walk saw every one of them. */
+    suspend fun saveFolders(folders: List<FolderEntity>, all: Boolean)
 }
+
+/**
+ * What a walk could not list. An unreadable folder is not an empty one:
+ * books under it keep their state at the end of the scan.
+ */
+class Unlisted {
+    private val folders = LinkedHashSet<String>()
+    private val trees = LinkedHashSet<String>()
+    private var allFiles = false
+
+    val isEmpty: Boolean get() = folders.isEmpty() && trees.isEmpty() && !allFiles
+
+    fun folder(path: String) {
+        folders += path.trimEnd('/')
+    }
+
+    /** A chosen folder that did not answer in full: which books are under the silent part cannot be told, so all of it counts. */
+    fun tree(uri: String) {
+        trees += uri
+    }
+
+    /** The device could not be walked at all. */
+    fun allFiles() {
+        allFiles = true
+    }
+
+    fun covers(row: ScanRow): Boolean = when {
+        row.treeUri != null -> row.treeUri in trees
+        row.isDocument -> false
+        else -> allFiles || folders.any { row.path.startsWith("$it/") }
+    }
+}
+
+/** A book added from Files: a document of its own, in no walked folder. */
+internal val ScanRow.isDocument: Boolean get() = treeUri == null && path.startsWith("content:")
 
 /** Counts while a scan runs; they only grow. */
 data class ScanProgress(val books: Int, val folders: Int, val done: Boolean = false)
@@ -55,29 +102,45 @@ data class ScanResult(
 )
 
 /**
- * The scan (docs/phases/A2.md): for each found file, skips it when size
- * and mtime match its row; otherwise fingerprints and peeks it. A new
- * file whose size and fingerprint match a missing book relinks that book
- * (the file moved). Rows are written in batches of [batchSize]. After a
- * [full] scan, books not seen are marked missing, never deleted.
+ * The scan (docs/phases/A2.md). A file whose size and date match its row
+ * is skipped; otherwise it is fingerprinted and peeked. A file without a
+ * row is a new book, unless its content is that of a book whose own file
+ * is not seen in this scan: then the book moved, and its row (place,
+ * status, shelves) follows the file. That can only be told once the walk
+ * has ended, so such files wait until then; everything else is written
+ * in batches of [batchSize] while the scan runs.
+ *
+ * At the end, books not seen are marked missing, never deleted, except
+ * under folders that could not be listed ([Unlisted]).
  */
 class Scanner(
     private val store: ScanStore,
     private val inspector: Inspector,
+    private val presence: Presence = Presence { null },
     private val now: () -> Long = System::currentTimeMillis,
     private val batchSize: Int = 50,
 ) {
+    /**
+     * Scans [files], all there are. [unlisted] is filled by the walk while
+     * [files] is read. [canSweep] is asked at the end: false when access was
+     * lost on the way, and then nothing is marked missing.
+     */
     suspend fun scan(
         files: Sequence<FoundFile>,
-        full: Boolean = true,
+        unlisted: Unlisted = Unlisted(),
+        canSweep: () -> Boolean = { true },
         onProgress: (ScanProgress) -> Unit = {},
     ): ScanResult {
         val rows = store.rows()
         val byPath = rows.associateBy { it.path }
+        val byContent = rows.filter { it.fingerprint != null }.groupBy { it.fingerprint }
+        val seenPaths = HashSet<String>()
         val seen = HashSet<Long>()
-        val relinkedIds = HashSet<Long>()
+        val back = ArrayList<Long>()
+        val waiting = ArrayList<Pair<FoundFile, Inspection>>()
         val inserts = ArrayList<BookEntity>()
-        val updates = ArrayList<BookEntity>()
+        val updates = ArrayList<BookFileUpdate>()
+        val contentChanged = ArrayList<Long>()
         // Folder key to (label, books shown).
         val folders = LinkedHashMap<String, Pair<String, Int>>()
         var books = 0
@@ -86,11 +149,12 @@ class Scanner(
         var unchanged = 0
         var relinked = 0
 
-        suspend fun flush() {
-            if (inserts.isEmpty() && updates.isEmpty()) return
-            store.write(inserts.toList(), updates.toList())
+        suspend fun flush(least: Int = 1) {
+            if (inserts.size + updates.size < least) return
+            store.write(inserts.toList(), updates.toList(), contentChanged.toList())
             inserts.clear()
             updates.clear()
+            contentChanged.clear()
         }
 
         fun count(file: FoundFile) {
@@ -100,51 +164,108 @@ class Scanner(
             onProgress(ScanProgress(books, folders.size))
         }
 
+        suspend fun refresh(id: Long, file: FoundFile, look: Inspection?): Boolean {
+            val old = store.get(id) ?: return false
+            updates += refreshed(old, file, look)
+            if (look?.fingerprint != null && look.fingerprint != old.fingerprint) contentChanged += id
+            return true
+        }
+
         for (file in files) {
             currentCoroutineContext().ensureActive()
+            // A folder chosen inside another one is walked twice.
+            if (!seenPaths.add(file.path)) continue
             val row = byPath[file.path]
             if (row != null) {
                 seen += row.id
-                if (row.removed) continue
-                if (row.size == file.size && row.mtime == file.mtime && !row.missing) {
+                if (row.removed) {
+                    if (row.missing) back += row.id
+                    continue
+                }
+                // Without a fingerprint the file could not be read last time: it is tried again.
+                if (!row.missing && row.fingerprint != null && file.isDated && row.size == file.size && row.mtime == file.mtime) {
                     unchanged++
                     count(file)
                     continue
                 }
-                val old = store.get(row.id) ?: continue
                 val look = inspectOrNull(file)
-                updates += refreshed(old, file, look)
-                updated++
+                val same = look?.fingerprint == null || (!file.isDated && look.fingerprint == row.fingerprint)
+                if (!row.missing && same) {
+                    // Unreadable just now, or no date to go by and the same content.
+                    unchanged++
+                } else if (refresh(row.id, file, look)) {
+                    updated++
+                } else {
+                    continue
+                }
                 count(file)
             } else {
                 val look = inspectOrNull(file)
-                val twin = look?.fingerprint
-                    ?.let { store.missingTwin(it, file.size) }
-                    ?.takeIf { it.id !in relinkedIds && it.id !in seen }
-                if (twin != null) {
-                    relinkedIds += twin.id
-                    seen += twin.id
-                    updates += refreshed(twin, file, look).copy(missing = false)
-                    relinked++
+                if (look?.fingerprint != null && byContent[look.fingerprint].orEmpty().any { it.id !in seen }) {
+                    waiting += file to look
                 } else {
                     inserts += created(file, look)
                     added++
                 }
                 count(file)
             }
-            if (inserts.size + updates.size >= batchSize) flush()
+            flush(batchSize)
+        }
+
+        // The walk is over: a book not seen by now has moved, or is gone.
+        fun match(file: FoundFile, look: Inspection, sameName: Boolean): ScanRow? =
+            byContent[look.fingerprint].orEmpty()
+                .filter { it.id !in seen && (!sameName || it.name == file.name) }
+                .maxWithOrNull(compareBy<ScanRow> { !it.removed }.thenBy { it.openedAt ?: 0L }.thenBy { !it.missing }.thenByDescending { it.id })
+        val moved = HashMap<FoundFile, ScanRow>()
+        for (sameName in listOf(true, false)) {
+            for ((file, look) in waiting) {
+                if (file in moved) continue
+                val row = match(file, look, sameName) ?: continue
+                seen += row.id
+                moved[file] = row
+            }
+        }
+        for ((file, look) in waiting) {
+            val row = moved[file]
+            if (row != null && refresh(row.id, file, look)) {
+                relinked++
+            } else {
+                inserts += created(file, look)
+                added++
+            }
+            flush(batchSize)
         }
         flush()
 
         var missing = 0
-        if (full) {
-            val gone = rows.filter { it.id !in seen && !it.missing }.map { it.id }
-            if (gone.isNotEmpty()) store.markMissing(gone)
+        if (canSweep()) {
+            val gone = ArrayList<Long>()
+            for (row in rows) {
+                if (row.id in seen) continue
+                if (row.isDocument) {
+                    currentCoroutineContext().ensureActive()
+                    val there = presence.isThere(row.path)
+                    if (there == true) {
+                        if (row.missing) back += row.id
+                        // Added from Files: shown, and counted, where it is.
+                        if (!row.removed) books++
+                    } else if (there == false && !row.missing) {
+                        gone += row.id
+                    }
+                } else if (!row.missing && !unlisted.covers(row)) {
+                    gone += row.id
+                }
+            }
+            if (gone.isNotEmpty()) store.setMissing(gone, true)
             missing = gone.size
         }
+        if (back.isNotEmpty()) store.setMissing(back, false)
         val scannedAt = now()
-        // Only a full scan knows every folder; a single added file leaves them alone.
-        if (full) store.saveFolders(folders.map { (key, v) -> FolderEntity(path = key, label = v.first, bookCount = v.second, lastScan = scannedAt) })
+        store.saveFolders(
+            folders.map { (key, v) -> FolderEntity(path = key, label = v.first, bookCount = v.second, lastScan = scannedAt) },
+            all = unlisted.isEmpty && canSweep(),
+        )
         onProgress(ScanProgress(books, folders.size, done = true))
         return ScanResult(
             books = books,
@@ -156,6 +277,38 @@ class Scanner(
             missing = missing,
             topFolders = folders.values.sortedByDescending { it.second }.map { it.first to it.second },
         )
+    }
+
+    /**
+     * One book the user picked in Files, and its row's id. A book the
+     * library already has comes back as it was, also when it was missing or
+     * removed, and never twice: the same content under another path is the
+     * same book, and its row follows the pick when the old file is gone.
+     */
+    suspend fun add(file: FoundFile): Long? {
+        val look = inspectOrNull(file)
+        val own = store.byPath(file.path)
+        if (own != null) {
+            store.get(own)?.let { old -> writeOne(old, file, look) }
+            store.bringBack(own)
+            return own
+        }
+        val twins = if (look?.fingerprint == null) emptyList() else store.rows().filter { it.fingerprint == look.fingerprint }
+        val twin = twins.maxWithOrNull(compareBy<ScanRow> { !it.missing }.thenBy { !it.removed }.thenBy { it.openedAt ?: 0L })
+        if (twin != null) {
+            if (twin.missing || presence.isThere(twin.path) == false) {
+                store.get(twin.id)?.let { old -> writeOne(old, file, look) }
+            }
+            store.bringBack(twin.id)
+            return twin.id
+        }
+        store.write(listOf(created(file, look)), emptyList(), emptyList())
+        return store.byPath(file.path)
+    }
+
+    private suspend fun writeOne(old: BookEntity, file: FoundFile, look: Inspection?) {
+        val changed = look?.fingerprint != null && look.fingerprint != old.fingerprint
+        store.write(emptyList(), listOf(refreshed(old, file, look)), if (changed) listOf(old.id) else emptyList())
     }
 
     private suspend fun inspectOrNull(file: FoundFile): Inspection? = try {
@@ -186,30 +339,26 @@ class Scanner(
         addedAt = now(),
     )
 
-    /** A changed file keeps its reading state; what the file says is read again and its cover is made again. */
-    private fun refreshed(old: BookEntity, file: FoundFile, look: Inspection?): BookEntity {
-        val sameContent = look?.fingerprint != null && look.fingerprint == old.fingerprint
-        return old.copy(
-            path = file.path,
-            treeUri = file.treeUri,
-            name = file.name,
-            folder = file.folder,
-            format = ScanRules.storedFormat(file.extFormat, look?.formatId),
-            size = file.size,
-            mtime = file.mtime,
-            fingerprint = look?.fingerprint ?: old.fingerprint,
-            supported = supported(file, look),
-            isProtected = look?.isProtected ?: old.isProtected,
-            passwordNeeded = look?.needsPassword ?: old.passwordNeeded,
-            title = look?.title?.takeIf { it.isNotBlank() } ?: old.title,
-            authors = look?.authors?.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: old.authors,
-            language = look?.language ?: old.language,
-            hasCover = look?.hasCover ?: old.hasCover,
-            coverFile = if (sameContent) old.coverFile else null,
-            coverTint = if (sameContent) old.coverTint else null,
-            missing = false,
-        )
-    }
+    /** What the file says now, for the row [old]; what it no longer says stays as it was. */
+    private fun refreshed(old: BookEntity, file: FoundFile, look: Inspection?) = BookFileUpdate(
+        id = old.id,
+        path = file.path,
+        treeUri = file.treeUri,
+        name = file.name,
+        folder = file.folder,
+        format = ScanRules.storedFormat(file.extFormat, look?.formatId),
+        // A file that could not be read keeps its old size and date, so the next scan looks again.
+        size = if (look != null) file.size else old.size,
+        mtime = if (look != null) file.mtime else old.mtime,
+        fingerprint = look?.fingerprint ?: old.fingerprint,
+        supported = supported(file, look),
+        isProtected = look?.isProtected ?: old.isProtected,
+        passwordNeeded = look?.needsPassword ?: old.passwordNeeded,
+        title = look?.title?.takeIf { it.isNotBlank() } ?: old.title,
+        authors = look?.authors?.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: old.authors,
+        language = look?.language ?: old.language,
+        hasCover = look?.hasCover ?: old.hasCover,
+    )
 
     private fun supported(file: FoundFile, look: Inspection?): Boolean =
         file.extFormat !in ScanRules.NAMED_ONLY && (look?.supported ?: true)

@@ -5,8 +5,9 @@
                                and build files under ROOT
   guard.py deps FILE...        no Material artifact in `gradle dependencies`
                                output
-  guard.py permissions FILE... no INTERNET permission in `aapt2 dump
-                               permissions` output or a manifest
+  guard.py permissions FILE... no INTERNET permission, and none outside
+                               the list below, in `aapt2 dump permissions`
+                               output or a merged manifest
   guard.py self-test           shows that each check fails on a bad input
 
 Exit status 1 when a rule is broken; each finding is printed.
@@ -23,6 +24,16 @@ MATERIAL = re.compile(
     r"|com\.google\.android\.material\b"
 )
 INTERNET = re.compile(r"android\.permission\.INTERNET\b")
+# Every permission the built app may ask for. Adding one is a decision for
+# docs/PLAN.md, never a side effect of a library.
+ALLOWED = {
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.WAKE_LOCK",
+}
+# androidx.core's own guard for receivers, named after the app.
+ALLOWED_SUFFIX = ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+USES = re.compile(r"""uses-permission(?:-sdk-23)?\b[^>]*?\bname=['"]([^'"]+)['"]""")
 SOURCE_SUFFIXES = (".kt", ".kts", ".java", ".toml", ".xml", ".pro", ".gradle")
 # Skipped anywhere.
 SKIP_ALWAYS = {".git", ".gradle", ".idea"}
@@ -78,7 +89,13 @@ def check_deps(files):
 def check_permissions(files):
     if not files:
         return ["permissions: no file given"]
-    return scan(read(files), INTERNET, "the app must not have INTERNET")
+    texts = list(read(files))
+    found = scan(texts, INTERNET, "the app must not have INTERNET")
+    for path, text in texts:
+        for name in sorted(set(USES.findall(text))):
+            if name not in ALLOWED and not name.endswith(ALLOWED_SUFFIX):
+                found.append(f"{path}: permission not on the list: {name}")
+    return found
 
 
 def self_test():
@@ -118,6 +135,12 @@ def self_test():
              [put("perm-clean.txt", "package: dev.akkhor.reader\nuses-permission: name='android.permission.READ_EXTERNAL_STORAGE'\n")], False),
             ("permissions", check_permissions,
              [put("perm-bad.txt", "uses-permission: name='android.permission.INTERNET'\n")], True),
+            ("permission from a library", check_permissions,
+             [put("perm-lib.txt", "uses-permission: name='android.permission.WAKE_LOCK'\nuses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'\n")], True),
+            ("manifest over two lines", check_permissions,
+             [put("two/AndroidManifest.xml", '<uses-permission\n    android:name="android.permission.CAMERA" />\n')], True),
+            ("the app's own", check_permissions,
+             [put("perm-own.txt", "permission: a.b.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\nuses-permission: name='a.b.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'\nuses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='29'\n")], False),
             ("manifest", check_permissions,
              [put("AndroidManifest.xml", '<uses-permission android:name="android.permission.INTERNET" />\n')], True),
         ]
