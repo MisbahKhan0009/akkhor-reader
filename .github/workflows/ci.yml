@@ -274,6 +274,15 @@ jobs:
           disable-animations: true
           script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
+      # The emulator has died without a word of its own: the kernel knows
+      # whether it crashed or was killed for memory.
+      - name: What the machine says about the emulator
+        if: always()
+        run: |
+          sudo dmesg -T | grep -iE "oom|out of memory|killed process|segfault|trap|qemu" | tail -20 || true
+          free -m
+          find /tmp/android-runner -name "*.dmp" -printf "%TT %s %p\n" 2>/dev/null | tail -5 || true
+
       - name: Smoke result
         run: |
           echo "first: ${{ steps.smoke.outcome }}, again: ${{ steps.retry.outcome }}"
