@@ -60,6 +60,8 @@ class ScannerTest {
             books[copy] = c.copy(path = "moved:$copy", missing = true)
             books[reader] = books[reader]!!.copy(path = c.path, name = c.name, treeUri = c.treeUri, size = c.size, mtime = c.mtime, missing = false)
             shelves += shelves.filter { it.first == copy }.map { reader to it.second }
+            shelves.removeAll { it.first == copy }
+            books.remove(copy)
             checkPaths()
             return true
         }
@@ -353,19 +355,19 @@ class ScannerTest {
         assertTrue(store.books[read]!!.path.endsWith("B/copy.pdf"))
         assertEquals(0.6, store.books[read]!!.progress, 0.0)
         assertTrue((read to 9L) in store.shelves)
-        assertTrue(store.books[copy]!!.missing)
+        assertFalse("the copy's empty row is gone", copy in store.books)
         val again = Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
         assertEquals(1, again.unchanged)
         assertEquals(0, again.relinked)
         // A copy that was read itself keeps its own row.
-        store.read(copy, 0.2)
         put("A/book.pdf", "same")
         Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
-        assertEquals(0.2, store.books[copy]!!.progress, 0.0)
-        assertFalse(store.books[copy]!!.missing)
+        val second = store.byName("book.pdf").id
+        store.read(second, 0.2)
         File(tmp.root, "A").deleteRecursively()
         Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
-        assertTrue(store.books[copy]!!.missing)
+        assertTrue(store.books[second]!!.missing)
+        assertEquals(0.2, store.books[second]!!.progress, 0.0)
         assertEquals(0.6, store.books[read]!!.progress, 0.0)
     }
 
@@ -384,7 +386,7 @@ class ScannerTest {
         b.renameTo(File(tmp.root, "a.pdf"))
         Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
         assertTrue(store.books[read]!!.path.endsWith("c/a copy.pdf"))
-        assertEquals("moved:$copy", store.books[copy]!!.path)
+        assertFalse(copy in store.books)
         // It moves on, again and again.
         for (n in 1..3) {
             File(tmp.root, "d$n").mkdirs()
@@ -400,19 +402,71 @@ class ScannerTest {
     fun anotherBookSavedOverAReadOneLeavesThePlaceWithItsCopy() = runTest {
         val f = put("Download/book.pdf", "the book")
         val store = MemoryStore()
-        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        Scanner(store, titled).scan(ScanRules.walk(tmp.root))
         val read = store.byName("book.pdf").id
         store.read(read, 0.6)
         put("Books/copy.pdf", "the book")
-        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        Scanner(store, titled).scan(ScanRules.walk(tmp.root))
         f.writeText("something else entirely")
-        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        Scanner(store, titled).scan(ScanRules.walk(tmp.root))
         assertTrue(store.books[read]!!.path.endsWith("Books/copy.pdf"))
         assertEquals(0.6, store.books[read]!!.progress, 0.0)
         val other = store.books.values.single { it.path.endsWith("Download/book.pdf") }
         assertEquals(0.0, other.progress, 0.0)
         assertFalse(other.missing)
-        assertEquals(2, Scanner(store, inspector).scan(ScanRules.walk(tmp.root)).unchanged)
+        assertEquals(2, Scanner(store, titled).scan(ScanRules.walk(tmp.root)).unchanged)
+    }
+
+    /** Titles from the content: its first two words. */
+    private val titled = Inspector { f -> inspector.inspect(f).copy(title = File(f.path).readText().split(' ').take(2).joinToString(" ")) }
+
+    @Test
+    fun anEditedBookKeepsItsPlaceWhateverCopiesThereAre() = runTest {
+        for (look in listOf(titled, untitled())) for (openedCopy in listOf(false, true)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val f = put("Download/book.pdf", "book one")
+            val backup = put("Backup/book.pdf", "book one")
+            val store = MemoryStore()
+            Scanner(store, look).scan(ScanRules.walk(tmp.root))
+            val id = store.books.values.single { it.path == f.path }.id
+            val other = store.books.values.single { it.path == backup.path }.id
+            store.read(id, 0.6)
+            if (openedCopy) store.read(other, 0.1)
+            f.writeText("book one with notes")
+            Scanner(store, look).scan(ScanRules.walk(tmp.root))
+            assertFalse("the place is on show", store.books[id]!!.missing)
+            assertEquals(0.6, store.books[id]!!.progress, 0.0)
+            if (look === titled) {
+                assertEquals(f.path, store.books[id]!!.path)
+                // The backup follows; then the notes are taken back again.
+                backup.writeText("book one with notes")
+                Scanner(store, look).scan(ScanRules.walk(tmp.root))
+                f.writeText("book one")
+                Scanner(store, look).scan(ScanRules.walk(tmp.root))
+                assertEquals(f.path, store.books[id]!!.path)
+                assertFalse(store.books[id]!!.missing)
+            }
+        }
+    }
+
+    @Test
+    fun theOrderOfTheWalkDoesNotMatter() = runTest {
+        for ((old, new) in listOf("Zed" to "Aaa", "Aaa" to "Zed")) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val f = put("$old/book.pdf", "book one")
+            val copy = put("Mid/copy.pdf", "book one")
+            val store = MemoryStore()
+            Scanner(store, titled).scan(ScanRules.walk(tmp.root))
+            val id = store.byName("book.pdf").id
+            store.read(id, 0.6)
+            File(tmp.root, new).mkdirs()
+            copy.renameTo(File(tmp.root, "$new/copy.pdf"))
+            f.writeText("quite another")
+            Scanner(store, titled).scan(ScanRules.walk(tmp.root))
+            assertTrue(store.books[id]!!.path.endsWith("$new/copy.pdf"))
+            assertEquals(0.6, store.books[id]!!.progress, 0.0)
+            assertEquals(0.0, store.books.values.single { it.path == f.path }.progress, 0.0)
+        }
     }
 
     @Test
@@ -469,8 +523,8 @@ class ScannerTest {
 
     @Test
     fun manyRandomMovesNeverMixUpPlaces() = runTest {
-        // Every file's content names its book. Whatever is moved, copied,
-        // replaced or deleted, a place never shows on other content
+        // Every file's first words name its book. Whatever is moved, copied,
+        // replaced, deleted or edited, a place never shows on other content
         // and is never lost while its book is still there.
         for (seed in 1..150) {
             val rnd = kotlin.random.Random(seed)
@@ -481,19 +535,35 @@ class ScannerTest {
             // Each write has its own date, as on a phone: size and date are how a changed file is noticed.
             var clock = 1_700_000_000_000L
             fun dated(f: File) { clock += 1_000; f.setLastModified(clock) }
+            fun title(path: String) = File(path).readText().split(' ').take(2).joinToString(" ")
             val placeOf = HashMap<Long, String>()
-            spots.take(4).forEach { put(it, "book ${next++} " + "#".repeat(rnd.nextInt(5))).let(::dated) }
+            val lastText = HashMap<Long, String>()
+            spots.take(4).forEach { put(it, "book ${next++} ").let(::dated) }
             repeat(12) {
-                Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+                Scanner(store, titled).scan(ScanRules.walk(tmp.root))
                 val shown = store.books.values.filter { !it.missing && !it.removed }
                 assertEquals("seed $seed", ScanRules.walk(tmp.root).map { it.path }.toSet(), shown.map { it.path }.toSet())
-                for (b in shown) placeOf[b.id]?.let { assertEquals("seed $seed", it, File(b.path).readText()) }
+                for (b in shown) placeOf[b.id]?.let { assertEquals("seed $seed", it, title(b.path)) }
                 // And no place is lost while its book is still somewhere.
-                val texts = shown.groupBy({ File(it.path).readText() }, { it.progress })
-                for (text in placeOf.values.toSet()) texts[text]?.let { assertTrue("seed $seed lost $text", 0.5 in it) }
+                val progress = shown.groupBy({ title(it.path) }, { it.progress })
+                val texts = shown.map { File(it.path).readText() }.toSet()
+                for ((id, text) in lastText) {
+                    if (text in texts) assertTrue("seed $seed lost $text", 0.5 in progress.getValue(placeOf.getValue(id)))
+                }
+                for (b in shown) if (b.id in placeOf) lastText[b.id] = File(b.path).readText()
                 shown.filter { rnd.nextInt(4) == 0 }.forEach {
                     store.read(it.id, 0.5)
-                    placeOf[it.id] = File(it.path).readText()
+                    placeOf[it.id] = title(it.path)
+                    lastText[it.id] = File(it.path).readText()
+                }
+                // Now and then books are edited where they are, copies of one the same way.
+                if (rnd.nextInt(3) == 0) {
+                    shown.filter { rnd.nextInt(2) == 0 }.forEach { b ->
+                        val f = File(b.path)
+                        f.writeText(title(b.path) + " " + "note ".repeat(rnd.nextInt(3)))
+                        dated(f)
+                    }
+                    return@repeat
                 }
                 repeat(rnd.nextInt(4)) {
                     val from = File(tmp.root, spots.random(rnd))
@@ -510,7 +580,7 @@ class ScannerTest {
                 val to = File(tmp.root, spots.random(rnd))
                 if (!to.exists() && shown.none { it.path == to.path }) {
                     to.parentFile!!.mkdirs()
-                    to.writeText("book ${next++} " + "#".repeat(rnd.nextInt(9)))
+                    to.writeText("book ${next++} ")
                     dated(to)
                 }
             }

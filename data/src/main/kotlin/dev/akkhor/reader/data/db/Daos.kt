@@ -86,7 +86,7 @@ abstract class BookDao {
     @Query("INSERT OR IGNORE INTO book_shelf (book_id, shelf_id) SELECT :to, shelf_id FROM book_shelf WHERE book_id = :from")
     abstract suspend fun copyShelves(from: Long, to: Long)
 
-    /** See ScanStore.adopt. [copy] keeps its row, without a file: its path is its own `moved:` name, never another row's. */
+    /** See ScanStore.adopt. */
     @Transaction
     open suspend fun adopt(reader: Long, copy: Long, fingerprint: String): Boolean {
         val c = get(copy) ?: return false
@@ -103,6 +103,7 @@ abstract class BookDao {
             ),
         )
         copyShelves(copy, reader)
+        deletePart(listOf(copy))
         return true
     }
 

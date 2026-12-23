@@ -1,6 +1,6 @@
 # Akkhor Reader: plan
 
-Draft 4, 2026-12-01. The Android app on the Akkhor engine
+Draft 4, 2026-12-01, last updated 2026-12-24. The Android app on the Akkhor engine
 (`MisbahKhan0009/akkhor`). Draft 3 lives in the claude.ai project
 (`claude/akkhor-reader-app-plan.md`); this file replaces it and is
 updated as phases finish.
@@ -87,8 +87,8 @@ before its code, and a review after it.
 | Phase | Content |
 |---|---|
 | A1 Skeleton | Gradle modules, CI building the engine and the APK with a size report, `:engine` wrapper over the whole interface, `:design` tokens and base components, three languages, app shell with the tab bar. Done 2026-12-02 ([review](reviews/A1.md)). |
-| A2 Library | Onboarding (O01 to O05), scanning, Room, covers, Library (L01 to L14), book details, search over titles. In progress since 2026-12-02 ([where it stands](phases/A2.md#where-it-stands)). |
-| A3 Reader | Page view (PDF, CBZ) and reflow (EPUB, TXT, MOBI, FB2, PDF reflow), immersive and chrome states, themes, Appearance, side bar with knots, hold-to-repeat, positions saved, contents, go to page, end of book. |
+| A2 Library | Onboarding (O01 to O05), scanning, Room, covers, Library (L01 to L14), book details, search over titles. Built and reviewed ([review](reviews/A2.md)); phone checks open ([where it stands](phases/A2.md#where-it-stands-after-the-second-session)). |
+| A3 Reader | Page view (PDF, CBZ) and reflow (EPUB, TXT, MOBI, FB2, PDF reflow), immersive and chrome states, themes, Appearance, side bar with knots, hold-to-repeat, positions saved, contents, go to page, end of book. Built and reviewed ([review](reviews/A3.md)); phone checks open ([where it stands](phases/A3.md#where-it-stands)). |
 | A4 Annotations and search | Selection, highlights, notes, bookmarks, search in book and library, Notes tab and export. |
 | A5 Sharing and PDF extras | Share sheet, page range export with progress, quote cards, figure zoom, receiving files. |
 | A6 Comfort and settings | Warm light, eye comfort schedule, Settings (T01 to T08), archive and stats, states (X01 to X13), accessibility, landscape. |
@@ -110,13 +110,11 @@ before its code, and a review after it.
   checks the rules, runs the unit tests, builds debug and release APKs
   and reports their sizes, then runs the smoke test on an Android 14
   emulator.
-- The smoke job is non-blocking (`continue-on-error`) since 2026-12-02.
-  With a cold-booted emulator (no snapshot, 4 cores, 6 GB) it passed on
-  `9aa4af0` and `116de01`, then the emulator died twice in one run on
-  `a4c7d00` (once after onboarding, once at the switch to light mode).
-  The retry still runs only when the emulator was gone at the first
-  failed check. A failed smoke job shows on the run and is read before a
-  phase's "CI green" is ticked.
+- The emulator draws through swangle since 2026-12-23. With the older
+  swiftshader_indirect it ended by itself in most runs; side by side
+  (run 51383540227) the old mode died and swangle passed the whole walk.
+- The smoke job stays non-blocking for now; it is read on every run
+  before a phase is ticked.
 
 ## 8. Rules
 

@@ -50,7 +50,8 @@ interface ScanStore {
 
     /**
      * Gives the file of [copy] to [reader], a book whose own file is gone,
-     * and leaves [copy] missing. Both rows are read again in the same
+     * and drops the row of [copy], which has nothing of its own but its
+     * shelves, and those are joined. Both rows are read again in the same
      * transaction: false, and nothing changes, unless [copy] is on show,
      * was never opened and still holds the content [fingerprint].
      */
@@ -103,8 +104,10 @@ internal val ScanRow.isDocument: Boolean get() = treeUri == null && path.startsW
 /** A removed book whose file was already gone does not claim a new file: the user got that one again. */
 private val ScanRow.canReturn: Boolean get() = !(removed && missing)
 
+private val ScanRow.wasRead: Boolean get() = openedAt != null || status != BookStatus.NEW
+
 /** Whether the row holds anything of the user's: reading, or a shelf. */
-private val ScanRow.wasUsed: Boolean get() = openedAt != null || status != BookStatus.NEW || shelved
+private val ScanRow.wasUsed: Boolean get() = wasRead || shelved
 
 /** Counts while a scan runs; they only grow. */
 data class ScanProgress(val books: Int, val folders: Int, val done: Boolean = false)
@@ -133,9 +136,8 @@ data class ScanResult(
  *
  * A path alone does not make a book: when a known path holds other
  * content, and the old content is found elsewhere, the row follows its
- * content and the path gets a book of its own. It is the same book in a
- * new edition only when its file was there until now, the old content is
- * nowhere, and the new content is not a book the library knew before.
+ * content and the path gets a book of its own. A book edited where it is
+ * keeps its row.
  *
  * At the end, books not seen are marked missing, never deleted, except
  * under folders that could not be listed ([Unlisted]).
@@ -273,11 +275,31 @@ class Scanner(
         }
         flush()
 
-        /** Whether what [row] held is still on the phone as a book of its own: then its path holds another book now. */
-        fun isElsewhere(row: ScanRow): Boolean = byContent[row.fingerprint].orEmpty().any { it.id != row.id && it.id in seenFiles && taken.values.none { t -> t.id == it.id } }
+        moved.values.forEach { if (!it.removed) seenFiles += it.id }
+        // Rows whose old content is on the phone; settled before any is decided, so the order of the walk does not matter.
+        val holds = HashSet(seenFiles)
+        val promised = HashSet<Long>()
 
-        /** Whether the new content at the path of [row] is a book the library knew already: a copy of it, not a new edition. */
-        fun isKnown(look: Inspection, row: ScanRow): Boolean = byContent[look.fingerprint].orEmpty().any { it.id != row.id }
+        /**
+         * Whether the path of [row] holds another book now, not a new
+         * edition of its own. A wrong "yes" can hide a reading place, so
+         * it needs a sign: the old content is there as a book of its own,
+         * or the new content is a book the library knew. Then the titles
+         * decide. Without titles it is another book only when an unread
+         * copy can go on with the place.
+         */
+        suspend fun isAnother(row: ScanRow, look: Inspection): Boolean {
+            if (row.missing) return true
+            val copies = byContent[row.fingerprint].orEmpty().filter { it.id != row.id && it.id in holds }
+            val known = byContent[look.fingerprint].orEmpty().any { it.id != row.id }
+            if (copies.isEmpty() && !known) return false
+            val old = store.get(row.id)?.title?.trim().orEmpty()
+            val new = look.title?.trim().orEmpty()
+            val free = copies.firstOrNull { !it.wasRead && it.id !in promised }
+            val another = if (old.isNotEmpty() && new.isNotEmpty()) !old.equals(new, ignoreCase = true) else free != null || !row.wasUsed
+            if (another && free != null) promised += free.id
+            return another
+        }
 
         // Rows that lose their path: moved ones, and those whose path now holds another book.
         val leaving = HashSet<Long>()
@@ -290,7 +312,7 @@ class Scanner(
                     relinked++
                     if (!row.removed) seenFiles += row.id
                 }
-            } else if (before != null && before.id !in seen && !before.removed && !before.missing && !isElsewhere(before) && !isKnown(look, before)) {
+            } else if (before != null && before.id !in seen && !before.removed && !isAnother(before, look)) {
                 seen += before.id
                 seenFiles += before.id
                 refresh(before.id, file, look)
