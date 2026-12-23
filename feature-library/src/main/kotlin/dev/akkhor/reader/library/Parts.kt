@@ -62,6 +62,8 @@ internal object LibraryIcons {
     val Info by lazy { icon("info", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z", "M12 11v5.5M12 7.8v.1") }
     val Select by lazy { icon("select", "M8.5 4.5h7a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4z", "M8.5 12.2l2.4 2.4 4.6-5") }
     val ShowInFolder by lazy { icon("show-in-folder", "M14 4.5h5.5V10M19.5 4.5L11 13M17 13.5v4A2 2 0 0 1 15 19.5H6.5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4") }
+    val File by lazy { icon("file", "M6.5 3.5h7l4.5 4.5v12.5h-11.5z", "M13.5 3.5V8H18") }
+    val Folder by lazy { icon("folder", "M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z") }
     val Remove by lazy { icon("remove", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z", "M8 12h8") }
     val Delete by lazy { icon("delete", "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3") }
     val Close by lazy { icon("close", "M6.5 6.5l11 11M17.5 6.5l-11 11") }

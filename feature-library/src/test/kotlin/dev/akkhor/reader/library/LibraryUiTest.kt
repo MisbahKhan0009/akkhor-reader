@@ -245,4 +245,19 @@ class LibraryUiTest {
         val y = at(IntRect(20, 200, 187, 700)).y
         assertTrue(y >= 40 && y + 330 <= 844 - 16)
     }
+
+    @Test
+    fun theAddButtonOffersAFileOrAFolder() {
+        val picked = ArrayList<String>()
+        show { AddBooksButton(BookPickers(openFile = { picked += "file" }, addFolder = { picked += "folder" })) }
+        compose.onNodeWithContentDescription("Add books").performClick()
+        compose.onNodeWithText("Open a file").performClick()
+        compose.waitForIdle()
+        // The menu closed with the choice.
+        compose.onNodeWithText("Add a folder").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add books").performClick()
+        compose.onNodeWithText("Add a folder").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("file", "folder"), picked)
+    }
 }

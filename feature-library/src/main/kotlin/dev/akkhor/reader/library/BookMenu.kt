@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,57 +84,67 @@ internal class BesideCard(
 }
 
 /**
- * The book menu (L04): grows from the corner of the long-pressed card, on
- * the opaque glass tint (a popup window has no backdrop to blur). A row
- * of icons (Share, Details, Select), then the other actions, and Delete
- * file apart from them.
+ * A menu that grows from the corner nearest its control, on a solid
+ * ground (a popup window has no backdrop to blur). [content] wraps each
+ * action in the `act` it is given: it runs once, and the menu closes.
  */
 @Composable
-internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAction) -> Unit) {
-    val c = AkTheme.colors
+internal fun GrowingMenu(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.(act: (() -> Unit) -> Unit) -> Unit) {
     val density = LocalDensity.current
     val grow = rememberGrow()
     var origin by remember { mutableStateOf(TransformOrigin(0f, 1f)) }
-    val place = remember(density) { with(density) { BesideCard(gap = 8.dp.roundToPx(), margin = 14.dp.roundToPx(), top = 40.dp.roundToPx()) { origin = it } } }
-    val act: (BookAction) -> Unit = { action ->
+    val place = remember(density) {
+        with(density) { BesideCard(gap = 8.dp.roundToPx(), margin = 14.dp.roundToPx(), top = 40.dp.roundToPx()) { origin = it } }
+    }
+    val act: (() -> Unit) -> Unit = { action ->
         if (!grow.closing) {
-            onAction(action)
+            action()
             grow.close(onDismiss)
         }
     }
-    val title = stringResource(R.string.book_menu)
     Popup(popupPositionProvider = place, onDismissRequest = { grow.close(onDismiss) }, properties = PopupProperties(focusable = true)) {
         AnimatedVisibility(visibleState = grow.visible, enter = growIn(origin), exit = growOut(origin)) {
-            val shape = RoundedCornerShape(26.dp)
             Column(
                 Modifier
                     .width(250.dp)
-                    .sheetGround(shape)
+                    .sheetGround(RoundedCornerShape(26.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp)
                     .semantics { paneTitle = title },
-            ) {
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                    val clear = Color.Transparent
-                    RoundButton(LibraryIcons.Share, stringResource(R.string.menu_share), { act(BookAction.SHARE) }, ground = clear)
-                    RoundButton(LibraryIcons.Info, stringResource(R.string.menu_details), { act(BookAction.DETAILS) }, ground = clear)
-                    RoundButton(LibraryIcons.Select, stringResource(R.string.menu_select), { act(BookAction.SELECT) }, ground = clear)
-                }
-                Hairline(Modifier.padding(end = 16.dp, top = 4.dp, bottom = 4.dp))
-                val finished = book.status == BookStatus.FINISHED
-                MenuRow(stringResource(if (finished) R.string.menu_mark_unread else R.string.menu_mark_finished), AkIcons.Check) { act(BookAction.TOGGLE_FINISHED) }
-                MenuRow(stringResource(R.string.menu_add_to_shelf), AkIcons.Plus) { act(BookAction.ADD_TO_SHELF) }
-                MenuRow(stringResource(R.string.menu_show_in_folder), LibraryIcons.ShowInFolder) { act(BookAction.SHOW_IN_FOLDER) }
-                MenuRow(stringResource(R.string.menu_remove), LibraryIcons.Remove) { act(BookAction.REMOVE) }
-                Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(8.dp).background(c.fill3))
-                MenuRow(stringResource(R.string.menu_delete_file), LibraryIcons.Delete, destructive = true) { act(BookAction.DELETE_FILE) }
-            }
+            ) { content(act) }
         }
     }
 }
 
+/**
+ * The book menu (L04), from the long-pressed card: a row of icons (Share,
+ * Details, Select), then the other actions, and Delete file apart from
+ * them.
+ */
 @Composable
-private fun MenuRow(text: String, icon: ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
+internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAction) -> Unit) {
+    val c = AkTheme.colors
+    GrowingMenu(stringResource(R.string.book_menu), onDismiss) { run ->
+        val act: (BookAction) -> Unit = { action -> run { onAction(action) } }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            val clear = Color.Transparent
+            RoundButton(LibraryIcons.Share, stringResource(R.string.menu_share), { act(BookAction.SHARE) }, ground = clear)
+            RoundButton(LibraryIcons.Info, stringResource(R.string.menu_details), { act(BookAction.DETAILS) }, ground = clear)
+            RoundButton(LibraryIcons.Select, stringResource(R.string.menu_select), { act(BookAction.SELECT) }, ground = clear)
+        }
+        Hairline(Modifier.padding(end = 16.dp, top = 4.dp, bottom = 4.dp))
+        val finished = book.status == BookStatus.FINISHED
+        MenuRow(stringResource(if (finished) R.string.menu_mark_unread else R.string.menu_mark_finished), AkIcons.Check) { act(BookAction.TOGGLE_FINISHED) }
+        MenuRow(stringResource(R.string.menu_add_to_shelf), AkIcons.Plus) { act(BookAction.ADD_TO_SHELF) }
+        MenuRow(stringResource(R.string.menu_show_in_folder), LibraryIcons.ShowInFolder) { act(BookAction.SHOW_IN_FOLDER) }
+        MenuRow(stringResource(R.string.menu_remove), LibraryIcons.Remove) { act(BookAction.REMOVE) }
+        Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(8.dp).background(c.fill3))
+        MenuRow(stringResource(R.string.menu_delete_file), LibraryIcons.Delete, destructive = true) { act(BookAction.DELETE_FILE) }
+    }
+}
+
+@Composable
+internal fun MenuRow(text: String, icon: ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
     val color = if (destructive) AkTheme.colors.red else AkTheme.colors.t1
     val interaction = remember { MutableInteractionSource() }
     Row(
