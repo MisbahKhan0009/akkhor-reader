@@ -190,6 +190,9 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
 
     val theme: ReadingTheme get() = themeOf(look, pageView)
 
+    /** How far the reader is, 0 to 1. The last page is the whole book, not where that page starts. */
+    val progress: Double get() = shot?.window?.let { if (it.atEnd) 1.0 else it.current?.progress } ?: 0.0
+
     /** The engine draws the page as printed. */
     val original: Boolean get() = pageView && look.pageTheme == null
 
@@ -314,6 +317,8 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val w = if (view) f.pageWidth else f.textWidth
         val h = if (view) f.pageHeight else f.textHeight
         val pool = List(3) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+        countJob?.cancel()
+        countJob = null
         count = null
         val made = ScreenPager(source, pool, scope) { window, move -> changed(window, move, view, f) }
         pager = made
@@ -411,7 +416,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val from = shot?.window?.current
         val anchor = pager?.anchor
         if (back && from != null && anchor != null) {
-            backPoint = BackPoint(anchor, from.ref, from.progress, SystemClock.elapsedRealtimeNanos())
+            backPoint = BackPoint(anchor, from.ref, progress, SystemClock.elapsedRealtimeNanos())
         }
         ended = false
         pager?.goTo(to)
@@ -618,7 +623,8 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         }
         if (!unsaved) return
         val place = pager?.anchor ?: return
-        val progress = shot?.window?.current?.progress ?: return
+        if (shot == null) return
+        val progress = progress
         unsaved = false
         afterwards.launch { db.books().savePosition(bookId, place, progress) }
     }

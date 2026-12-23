@@ -164,7 +164,7 @@ private fun Sheet(title: String, height: Float, onClose: () -> Unit, content: @C
 internal fun ContentsSheet(session: ReaderSession, words: ReaderWords, onPick: (Chapter) -> Unit, onClose: () -> Unit) {
     val c = AkTheme.colors
     val current = session.shot?.window?.current
-    val progress = current?.progress ?: 0.0
+    val progress = session.progress
     val all = session.chapters.all
     val now = session.chapters.indexAt(progress)
     Sheet(stringResource(R.string.contents), 0.86f, onClose) {
@@ -490,7 +490,7 @@ internal fun GoToPanel(session: ReaderSession, words: ReaderWords, onDone: () ->
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(byPercent) {
-        val start = if (byPercent) ((current?.progress ?: 0.0) * 100).roundToInt() else here
+        val start = if (byPercent) (session.progress * 100).roundToInt() else here
         val shown = start?.let(words::number).orEmpty()
         text = TextFieldValue(shown, TextRange(0, shown.length))
     }
@@ -557,7 +557,7 @@ internal fun GoToPanel(session: ReaderSession, words: ReaderWords, onDone: () ->
             AkText(if (byPercent) "%" else numbers?.let { "/ " + words.number(it.total) }.orEmpty(), AkTheme.type.callout, color = c.t2)
         }
         val hint = when {
-            byPercent -> words.of(R.string.go_hint_percent, words.number(((current?.progress ?: 0.0) * 100).roundToInt()))
+            byPercent -> words.of(R.string.go_hint_percent, words.number((session.progress * 100).roundToInt()))
             numbers == null || here == null -> stringResource(R.string.go_counting)
             else -> words.of(R.string.go_hint_page, words.number(here), words.number(numbers.total))
         }

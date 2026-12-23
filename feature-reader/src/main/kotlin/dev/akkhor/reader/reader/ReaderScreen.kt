@@ -262,7 +262,7 @@ private fun OpenBook(
     LaunchedEffect(panel) { if (panel == Panel.NONE) runCatching { focus.requestFocus() } }
 
     val current = session.shot?.window?.current
-    val place = current?.let { words.place(session, it.ref, it.progress) }.orEmpty()
+    val place = current?.let { words.place(session, it.ref, session.progress) }.orEmpty()
     val turnLabel = listOf(stringResource(R.string.previous_page), stringResource(R.string.next_page), stringResource(R.string.show_controls))
     val title = session.row?.displayTitle.orEmpty()
 
@@ -436,8 +436,8 @@ private fun OpenBook(
 @Composable
 private fun subtitle(session: ReaderSession, words: ReaderWords, zoom: PageZoom): String {
     val at = session.shot?.window?.current ?: return ""
-    if (!session.pageView) return words.subtitle(session, at.ref, at.progress)
-    val page = words.place(session, at.ref, at.progress)
+    if (!session.pageView) return words.subtitle(session, at.ref, session.progress)
+    val page = words.place(session, at.ref, session.progress)
     val z = zoom.state ?: return page
     return page + " · " + words.of(R.string.percent, words.number((z.scale * 100).roundToInt()))
 }
@@ -462,13 +462,13 @@ private fun BoxScope.Foot(session: ReaderSession, words: ReaderWords, scrollMode
                 drawRoundRect(c.fill1, Offset(x, from), Size(3.dp.toPx(), height), CornerRadius(1.5.dp.toPx()))
                 drawRoundRect(
                     c.t2,
-                    Offset(x, from + (height - 18.dp.toPx()) * at.progress.toFloat()),
+                    Offset(x, from + (height - 18.dp.toPx()) * session.progress.toFloat()),
                     Size(3.dp.toPx(), 18.dp.toPx()),
                     CornerRadius(1.5.dp.toPx()),
                 )
             },
     )
-    val foot = words.footer(session, at.ref, at.progress)
+    val foot = words.footer(session, at.ref, session.progress)
     // A tall page of a PDF reaches down here; its own number is on it.
     if (foot != null && !session.pageView && !scrollMode) {
         AkText(
@@ -509,8 +509,8 @@ private fun BoxScope.Controls(
     val c = AkTheme.colors
     val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val bottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val at = session.shot?.window?.current ?: return
-    val progress = if (session.ended) 1.0 else at.progress
+    if (session.shot?.window?.current == null) return
+    val progress = if (session.ended) 1.0 else session.progress
     val moving = scrub != null || holding
     val fade = Modifier.graphicsLayer { alpha = fraction().coerceIn(0f, 1f) }
 

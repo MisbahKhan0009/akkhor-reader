@@ -16,11 +16,15 @@ on CI, the app is not involved), OUT_DIR gets an EMULATOR_LOST file so
 the workflow can try once more on a fresh one. A check that failed while
 the emulator was still there is an app failure and is never retried.
 """
+import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
+import zipfile
+import zlib
 import xml.etree.ElementTree as ET
 
 PKG = "dev.akkhor.reader"
@@ -168,6 +172,8 @@ def main():
     logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=log, stderr=subprocess.STDOUT)
     try:
         status = walk(s, engine_sha)
+        if status == 0:
+            status = reader(s)
         if status == 0 and release_apk:
             status = release(s, release_apk, engine_sha)
         if status == 0:
@@ -325,6 +331,384 @@ def walk(s, engine_sha):
     return 0
 
 
+# --- the reader (A3) --------------------------------------------------------
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def books(folder):
+    """One book of every format: made here, or small ones from the engine's test corpus."""
+    made = {}
+
+    def put(name, data):
+        made[name] = os.path.join(folder, name)
+        with open(made[name], "wb") as f:
+            f.write(data)
+
+    walk_text = " ".join(f"Step {i} goes on along the river and past the old mill." for i in range(1, 60))
+    lines = ["The Long Walk"] + [f"Paragraph {i}. {walk_text}" for i in range(1, 25)]
+    put("long-walk.txt", "\n\n".join(lines).encode())
+    put("three-parts.epub", epub())
+    put("many-pages.pdf", pages_pdf(12))
+    put("four-panels.cbz", comic())
+    for name in ("en.kf7.mobi", "en.azw3", "bn.fb2", "locked.pdf"):
+        with open(os.path.join(FIXTURES, name), "rb") as f:
+            put(name, f.read())
+    with open(made["three-parts.epub"], "rb") as f:
+        put("cut-short.epub", f.read()[:700])
+    return made
+
+
+def epub():
+    """Three chapters and a contents list."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        items = "".join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in (1, 2, 3))
+        spine = "".join(f'<itemref idref="c{i}"/>' for i in (1, 2, 3))
+        z.writestr("book.opf", f'<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="u"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="u">akkhor-smoke</dc:identifier><dc:title>Three Parts</dc:title><dc:creator>Akkhor Test</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{items}</manifest><spine>{spine}</spine></package>')
+        links = "".join(f'<li><a href="c{i}.xhtml">Chapter {i}</a></li>' for i in (1, 2, 3))
+        z.writestr("nav.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol>{links}</ol></nav></body></html>')
+        text = " ".join("The boat went slowly between the reeds, and nobody on it said a word." for _ in range(14))
+        for i in (1, 2, 3):
+            body = "".join(f"<p>{text}</p>" for _ in range(8))
+            z.writestr(f"c{i}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter {i}</title></head><body><h1>Chapter {i}</h1>{body}</body></html>')
+    return out.getvalue()
+
+
+def comic():
+    """Four plain pages of different colours."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for i, rgb in enumerate(((200, 60, 60), (60, 160, 90), (70, 90, 190), (200, 160, 60)), 1):
+            w, h = 300, 450
+            rows = b"".join(b"\0" + row(rgb, w, 20 < y < h - 20) for y in range(h))
+            z.writestr(f"p{i}.png", png(w, h, rows))
+    return out.getvalue()
+
+
+def row(rgb, w, inside):
+    edge = bytes((250, 250, 250))
+    return edge * 20 + (bytes(rgb) if inside else edge) * (w - 40) + edge * 20
+
+
+def png(w, h, rows):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def pages_pdf(count):
+    """A PDF of [count] pages of text."""
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"", b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>", b"<</Title(Many Pages)>>"]
+    kids = []
+    for n in range(1, count + 1):
+        text = [f"BT /F1 20 Tf 50 780 Td (Part {n} of the test) Tj ET"]
+        text += [f"BT /F1 11 Tf 50 {740 - 16 * i} Td (Line {i} of page {n} says that the river was low that summer.) Tj ET" for i in range(38)]
+        content = "\n".join(text).encode()
+        kids.append(len(objects) + 1)
+        objects.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents %d 0 R/Resources<</Font<</F1 3 0 R>>>>>>" % (len(objects) + 2))
+        objects.append(b"<</Length %d>>stream\n" % len(content) + content + b"\nendstream")
+    objects[1] = b"<</Type/Pages/Kids[" + b" ".join(b"%d 0 R" % k for k in kids) + b"]/Count %d>>" % count
+    return pdf_file(objects, info=4)
+
+
+def pdf_file(objects, info):
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<</Size %d/Root 1 0 R/Info %d 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, info, xref)
+    return bytes(out)
+
+
+class Reader:
+    """Steps inside the reader. The page's node is described as "title, Page 3 of 12"."""
+
+    def __init__(self, s):
+        self.s = s
+        w, h = re.search(r"(\d+)x(\d+)", sh("wm size")).groups()
+        self.w, self.h = int(w), int(h)
+
+    def touch(self, x, y, wait=1.0):
+        sh(f"input tap {int(self.w * x)} {int(self.h * y)}")
+        time.sleep(wait)
+
+    def open(self, query, title, what):
+        """Finds the book by search and opens it."""
+        self.s.tap("Search books and text", f"{what}: search")
+        sh(f"input text {query}")
+        time.sleep(2)
+        self.s.tap(title, f"{what}: its card")
+
+    def leave(self):
+        for _ in range(3):
+            if self.s.find("Search books and text"):
+                return
+            sh("input keyevent KEYCODE_BACK")
+            time.sleep(1.5)
+        self.s.fail("back from the reader: the Library is not there")
+
+    def page(self):
+        """The page number in the page's description, or None."""
+        for _, desc, _ in self.s.nodes():
+            m = re.search(r", Page (\d+) of (\d+)$", desc)
+            if m:
+                return int(m.group(1))
+        return None
+
+    def expect_page(self, want, what):
+        got = None
+        for _ in range(6):
+            got = self.page()
+            if got == want:
+                print(f"ok   {what}: page {got}")
+                return
+            time.sleep(1)
+        self.s.fail(f"{what}: page {got}, expected {want}")
+
+
+def reader(s):
+    """Every format opens, turns and keeps its place; the controls, contents, appearance, password and error screens."""
+    print("\nReader")
+    folder = os.path.join(s.out, "books")
+    os.makedirs(folder, exist_ok=True)
+    for name, path in books(folder).items():
+        adb("push", path, f"/sdcard/Download/{name}")
+    sh(f"am force-stop {PKG}")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    if not s.wait_for("Library", "the Library again"):
+        return 1
+    time.sleep(8)  # the scan at start
+    r = Reader(s)
+
+    # A long text file: the tip, taps, keys, controls.
+    r.open("walk", "The Long Walk", "TXT")
+    s.wait_for("Got it", "the tap tip on the first book (R10)")
+    s.shot("20-tip")
+    s.tap("Got it", "close the tip")
+    time.sleep(3)
+    s.wait_for("The Long Walk, Page 1 of", "TXT open, pages counted")
+    s.shot("21-txt-immersive")
+    r.touch(0.9, 0.5)
+    r.expect_page(2, "a tap on the right")
+    r.touch(0.9, 0.5, 0.05)
+    r.touch(0.9, 0.5)
+    r.expect_page(4, "two quick taps")
+    r.touch(0.1, 0.5)
+    r.expect_page(3, "a tap on the left")
+    sh(f"input swipe {int(r.w * .8)} {r.h // 2} {int(r.w * .2)} {r.h // 2} 200")
+    r.expect_page(4, "a swipe")
+    sh("input keyevent KEYCODE_VOLUME_DOWN")
+    r.expect_page(5, "the volume key")
+    r.touch(0.5, 0.5, 2)
+    s.expect("Contents", "controls (R02)")
+    s.expect("Position in book", "side bar")
+    s.shot("22-txt-controls")
+    s.tap("Next page", "the next arrow")
+    r.expect_page(6, "the next arrow")
+    box = s.find("Next page")
+    if box:
+        x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+        hold = subprocess.Popen(["adb", "shell", f"input swipe {x} {y} {x} {y} 2500"])
+        time.sleep(1.8)
+        s.shot("23-hold")
+        hold.wait()
+        time.sleep(1)
+        now = r.page()
+        print(f"     held the arrow 2.5 s: page {now}")
+        if not now or now < 9:
+            s.fail(f"holding the arrow turned to page {now}, expected 9 or more")
+    bar = s.find("Position in book")
+    if bar:
+        x = bar[2] - 40
+        drag = subprocess.Popen(["adb", "shell", f"input swipe {x} {bar[1] + 200} {x} {(bar[1] + bar[3]) // 2} 2500"])
+        time.sleep(1.8)
+        s.shot("24-scrub")
+        drag.wait()
+        time.sleep(1)
+        s.expect("Back to page", "after the side bar: the way back")
+    s.tap("More", "more menu (S10)")
+    s.expect("Show in folder", "more menu")
+    s.shot("25-more")
+    s.tap("Go to page", "go to page (S11)")
+    sh("input text 7")
+    time.sleep(1)
+    s.shot("26-go-to")
+    s.tap("Go", "go")
+    r.expect_page(7, "go to page 7")
+
+    # Appearance: a live relayout, and the place stays.
+    s.tap("Appearance", "appearance (S05)")
+    s.shot("27-appearance")
+    s.tap("Night", "night theme")
+    s.tap("Sans", "sans font")
+    s.tap("Loose", "loose lines")
+    s.shot("28-appearance-changed")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(3)
+    s.shot("29-night")
+    changed = r.page()
+    print(f"     page 7 is page {changed} with loose lines")
+    s.alive("after a relayout")
+    s.tap("Appearance", "appearance again")
+    s.tap("Tight", "tight lines")
+    s.tap("Normal", "normal lines")
+    s.tap("Serif", "serif font")
+    s.tap("Paper", "paper theme")
+    sh("input keyevent KEYCODE_BACK")
+    r.expect_page(7, "the same place after the relayouts")
+
+    # Rotation, then a killed process.
+    sh("settings put system accelerometer_rotation 0")
+    sh("settings put system user_rotation 1")
+    time.sleep(4)
+    s.shot("30-landscape")
+    s.alive("rotated")
+    sh("settings put system user_rotation 0")
+    time.sleep(4)
+    r.expect_page(7, "the same place after two rotations")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    sh(f"am kill {PKG}")
+    time.sleep(1)
+    if adb("shell", "pidof", PKG, check=False).strip():
+        print("     (the process was not killed; force-stop instead)")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(3)
+    r.expect_page(7, "the same place after the process was killed")
+    r.leave()
+
+    # EPUB: contents and chapters.
+    r.open("three", "Three Parts", "EPUB")
+    s.wait_for("Three Parts, Page 1 of", "EPUB open")
+    r.touch(0.5, 0.5, 2)
+    s.shot("31-epub-controls")
+    s.tap("Contents", "contents (S03)")
+    s.expect("Reading now", "the current chapter")
+    s.shot("32-contents")
+    s.tap("Chapter 3", "chapter 3")
+    time.sleep(1)
+    at = r.page()
+    s.shot("33-epub-chapter-3")
+    r.touch(0.1, 0.5)
+    r.expect_page((at or 0) - 1, "back over a chapter edge")
+    r.touch(0.9, 0.5)
+    r.expect_page(at, "forward over a chapter edge")
+    r.touch(0.5, 0.5, 2)
+    s.tap("Appearance", "appearance")
+    s.tap("Scroll", "scroll mode (R05)")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    r.touch(0.5, 0.5, 2)
+    sh(f"input swipe {r.w // 2} {int(r.h * .7)} {r.w // 2} {int(r.h * .45)} 400")
+    time.sleep(1.5)
+    s.shot("34-scroll")
+    s.alive("scroll mode")
+    r.leave()
+
+    # PDF: pages, a swipe, reflow and back.
+    r.open("many", "Many Pages", "PDF")
+    s.wait_for("Many Pages, Page 1 of 12", "PDF open")
+    s.shot("35-pdf-immersive")
+    r.touch(0.9, 0.5)
+    r.touch(0.9, 0.5)
+    r.expect_page(3, "PDF pages turn")
+    r.touch(0.5, 0.5, 2)
+    s.shot("36-pdf-controls")
+    s.tap("Reflow", "reflow (R07)")
+    time.sleep(2)
+    s.shot("37-pdf-reflow")
+    s.tap("Page", "back to pages")
+    r.expect_page(3, "the same page after reflow and back")
+    print("Memory with a PDF open:")
+    print("\n".join(ln for ln in sh(f"dumpsys meminfo {PKG}").splitlines() if "TOTAL" in ln or "Native Heap" in ln or "Graphics" in ln))
+    r.leave()
+
+    # A comic to its end: finished, and the end card.
+    r.open("four", "four-panels", "CBZ")
+    s.wait_for("four-panels, Page 1 of 4", "CBZ open")
+    s.shot("38-cbz")
+    for _ in range(4):
+        r.touch(0.9, 0.5)
+    time.sleep(1.5)
+    s.expect("Start again", "the end card (R11)")
+    s.shot("39-end")
+    s.tap("Back to library", "to the Library")
+    s.wait_for("Search books and text", "the Library")
+
+    for query, title, what in (("river", "The River Village", "MOBI"), ("azw3", "The River Village", "AZW3"), ("fb2", "", "FB2")):
+        s.tap("Search books and text", f"{what}: search")
+        sh(f"input text {query}")
+        time.sleep(2)
+        cards = [b for _, d, b in s.nodes() if d.endswith("New") and b]
+        if not cards:
+            s.fail(f"{what}: no new book for '{query}'")
+        else:
+            b = cards[0]
+            sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+            time.sleep(5)
+            n = r.page()
+            print(f"     {what}: page {n}")
+            if n != 1:
+                s.fail(f"{what}: page {n}, expected 1")
+            r.touch(0.9, 0.5)
+            r.expect_page(2, f"{what} turns")
+            s.shot("40-" + what.lower())
+        r.leave()
+
+    # A locked PDF: a wrong password, then the right one, kept.
+    r.open("locked", "locked", "locked PDF")
+    s.expect("Password needed", "password (X10)")
+    sh("input text wrong")
+    s.tap("Open", "a wrong password")
+    s.expect("That password didn't work", "the wrong password says so")
+    s.shot("41-password")
+    sh("input keyevent KEYCODE_MOVE_END")
+    sh("input keyevent " + " ".join(["KEYCODE_DEL"] * 8))
+    sh("input text user123")
+    s.tap("Remember on this phone", "remember")
+    s.tap("Open", "the right password")
+    time.sleep(2)
+    print(f"     locked PDF: page {r.page()}")
+    if r.page() is None:
+        s.fail("the locked PDF did not open with its password")
+    r.leave()
+    r.open("locked", "locked", "locked PDF again")
+    time.sleep(2)
+    if s.find("Password needed") or r.page() is None:
+        s.fail("the kept password was not used")
+    else:
+        print("ok   the kept password opens the PDF")
+    r.leave()
+
+    # A file cut short.
+    r.open("cut", "cut-short", "damaged EPUB")
+    s.expect("This file can't be opened", "damaged file (X02)")
+    s.shot("42-damaged")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1.5)
+
+    timings = adb("logcat", "-d", "-s", "AkkhorTiming:I", check=False).decode(errors="replace")
+    print("First pages on this emulator:")
+    print("\n".join(ln for ln in timings.splitlines() if "first page" in ln))
+    crash = adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
+    if PKG in crash:
+        s.fail("the crash log names the app")
+        print(crash[-6000:])
+    if s.failures:
+        print("\nSmoke test failed:\n- " + "\n- ".join(s.failures))
+        return 1
+    print("\nReader passed.")
+    return 0
+
+
 def dark(s):
     """Dark follows the phone: a fresh start with the phone in dark mode."""
     print("\nDark mode")
@@ -333,7 +717,7 @@ def dark(s):
     time.sleep(4)
     started = sh(f"am start -W -n {PKG}/.MainActivity")
     print("Cold start with books (am start -W):", " ".join(ln.strip() for ln in started.splitlines() if "Time" in ln))
-    s.wait_for("akkhor-smoke", "start in dark mode, onboarding done")
+    s.wait_for("Library", "start in dark mode, onboarding done")
     time.sleep(1)
     s.shot("14-library-dark")
     s.tap("Settings", "settings tab, dark")
