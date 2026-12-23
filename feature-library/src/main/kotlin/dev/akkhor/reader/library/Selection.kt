@@ -1,6 +1,5 @@
 package dev.akkhor.reader.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -92,7 +90,6 @@ internal fun BoxScope.SelectionBar(
     onFinished: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val c = AkTheme.colors
     val shape = RoundedCornerShape(31.dp)
     val number = LibraryLogic.digits(count.toString(), language)
     val any = count > 0
@@ -104,8 +101,7 @@ internal fun BoxScope.SelectionBar(
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
             .fillMaxWidth()
             .heightIn(min = 62.dp)
-            .clip(shape)
-            .background(c.glassSolid, shape)
+            .sheetGround(shape)
             .blockTouches()
             .padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -132,7 +128,6 @@ internal class Toast(val message: String, val undo: (suspend () -> Unit)? = null
 
 @Composable
 internal fun BoxScope.ToastBar(toast: Toast, bottom: Dp, onUndo: () -> Unit) {
-    val c = AkTheme.colors
     val shape = RoundedCornerShape(26.dp)
     Row(
         Modifier
@@ -140,8 +135,7 @@ internal fun BoxScope.ToastBar(toast: Toast, bottom: Dp, onUndo: () -> Unit) {
             .padding(bottom = bottom, start = 16.dp, end = 16.dp)
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clip(shape)
-            .background(c.glassSolid, shape)
+            .sheetGround(shape)
             .blockTouches()
             .padding(start = 18.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

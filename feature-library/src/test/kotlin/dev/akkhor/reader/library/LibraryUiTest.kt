@@ -231,18 +231,18 @@ class LibraryUiTest {
     @Test
     fun theMenuKeepsBesideItsCard() {
         var origin = TransformOrigin.Center
-        val place = BesideCard(gap = 8, margin = 32) { origin = it }
+        val place = BesideCard(gap = 8, margin = 16, top = 40) { origin = it }
         val screen = IntSize(390, 844)
         val menu = IntSize(250, 330)
         fun at(card: IntRect) = place.calculatePosition(card, screen, LayoutDirection.Ltr, menu)
         // Room above: over the card, from its top left corner.
-        assertEquals(IntOffset(32, 62), at(IntRect(20, 400, 187, 650)))
+        assertEquals(IntOffset(20, 62), at(IntRect(20, 400, 187, 650)))
         assertEquals(TransformOrigin(0f, 1f), origin)
         // Right column, near the top: under the card, from its right corner.
         assertEquals(IntOffset(108, 358), at(IntRect(203, 100, 358, 350)))
         assertEquals(TransformOrigin(1f, 0f), origin)
         // A card taller than what is left stays on the screen.
         val y = at(IntRect(20, 200, 187, 700)).y
-        assertTrue(y >= 32 && y + 330 <= 844 - 32)
+        assertTrue(y >= 40 && y + 330 <= 844 - 16)
     }
 }

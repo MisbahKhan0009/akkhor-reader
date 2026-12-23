@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,7 +59,10 @@ internal enum class BookAction { SHARE, DETAILS, SELECT, TOGGLE_FINISHED, ADD_TO
  */
 internal class BesideCard(
     private val gap: Int,
+    /** Kept free at the sides and the bottom. */
     private val margin: Int,
+    /** Kept free at the top, where the status bar is. */
+    private val top: Int,
     private val onOrigin: (TransformOrigin) -> Unit = {},
 ) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
@@ -69,11 +71,11 @@ internal class BesideCard(
             .coerceIn(margin, maxOf(margin, windowSize.width - popupContentSize.width - margin))
         val above = anchorBounds.top - gap - popupContentSize.height
         val below = anchorBounds.bottom + gap
-        val lowest = maxOf(margin, windowSize.height - popupContentSize.height - margin)
+        val lowest = maxOf(top, windowSize.height - popupContentSize.height - margin)
         val (y, fromY) = when {
-            above >= margin -> above to 1f
+            above >= top -> above to 1f
             below <= lowest -> below to 0f
-            else -> (anchorBounds.center.y - popupContentSize.height / 2).coerceIn(margin, lowest) to 0.5f
+            else -> (anchorBounds.center.y - popupContentSize.height / 2).coerceIn(top, lowest) to 0.5f
         }
         onOrigin(TransformOrigin(if (left) 0f else 1f, fromY))
         return IntOffset(x, y)
@@ -92,7 +94,7 @@ internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAc
     val density = LocalDensity.current
     val grow = rememberGrow()
     var origin by remember { mutableStateOf(TransformOrigin(0f, 1f)) }
-    val place = remember(density) { with(density) { BesideCard(gap = 8.dp.roundToPx(), margin = 32.dp.roundToPx()) { origin = it } } }
+    val place = remember(density) { with(density) { BesideCard(gap = 8.dp.roundToPx(), margin = 14.dp.roundToPx(), top = 40.dp.roundToPx()) { origin = it } } }
     val act: (BookAction) -> Unit = { action ->
         if (!grow.closing) {
             onAction(action)
@@ -106,8 +108,7 @@ internal fun BookMenu(book: BookEntity, onDismiss: () -> Unit, onAction: (BookAc
             Column(
                 Modifier
                     .width(250.dp)
-                    .clip(shape)
-                    .background(c.glassSolid, shape)
+                    .sheetGround(shape)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp)
                     .semantics { paneTitle = title },

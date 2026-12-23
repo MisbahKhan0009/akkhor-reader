@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -128,6 +129,17 @@ internal fun SwitchFace(on: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.width(51.dp).height(31.dp).clip(RoundedCornerShape(16.dp)).background(if (on) c.accent else c.fill2)) {
         Box(Modifier.offset(x = x, y = 2.dp).size(27.dp).clip(CircleShape).background(Color.White))
     }
+}
+
+/**
+ * The ground of a menu, sheet or bar over the books: the glass tint on a
+ * solid colour. The opaque twin of glass still lets a little through, and
+ * a cover's title showed between the lines of a menu.
+ */
+@Composable
+internal fun Modifier.sheetGround(shape: Shape): Modifier {
+    val c = AkTheme.colors
+    return clip(shape).background(c.bg2).background(c.glassSolid)
 }
 
 /** Keeps touches between a bar's buttons from reaching the books under it. */

@@ -87,8 +87,7 @@ internal fun BoxScope.BookDetails(book: BookEntity, language: String, onClose: (
         Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .clip(shape)
-            .background(c.glassSolid, shape)
+            .sheetGround(shape)
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
@@ -146,8 +145,7 @@ internal fun BoxScope.BlockedBookSheet(
         Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .clip(shape)
-            .background(c.glassSolid, shape)
+            .sheetGround(shape)
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
@@ -206,8 +204,7 @@ internal fun BoxScope.DeleteConfirm(
             .align(Alignment.Center)
             .padding(24.dp)
             .widthIn(max = 360.dp)
-            .clip(shape)
-            .background(c.glassSolid, shape)
+            .sheetGround(shape)
             .blockTouches()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

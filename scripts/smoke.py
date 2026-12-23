@@ -259,6 +259,31 @@ def walk(s, engine_sha):
     s.expect("Search books and text", "search button label")
     s.alive("cold start")
 
+    # Choosing books (L05) and a new shelf for them (L11).
+    if s.long_press("akkhor-smoke", "book menu, to select"):
+        s.tap("Select", "book menu: select")
+        s.expect("1 selected", "selection bar")
+        s.tap("Select all", "select all")
+        s.expect("2 selected", "both books chosen")
+        s.shot("04e-select")
+        s.tap("Add 2 books to a shelf", "add to shelf")
+        s.expect("Add 2 books to shelves", "shelf sheet (L11)")
+        s.tap("New shelf", "new shelf field")
+        sh("input text Smoke")
+        time.sleep(1)
+        s.shot("04f-add-to-shelf")
+        s.tap("Done", "shelf sheet done")
+        s.expect("Shelves changed", "shelf toast")
+
+    # Shelves (L10): the new shelf, and the automatic ones as switches.
+    s.tap("Edit", "edit chip")
+    s.expect("My shelves", "shelves page (L10)")
+    s.expect("Reorder Smoke, drag up or down", "the new shelf, with its handle")
+    s.expect("Automatic shelves in Library", "automatic shelves")
+    s.shot("04g-shelves")
+    s.tap("Back to library", "back from shelves")
+    s.expect("akkhor-smoke", "the Library again")
+
     # Title search (L08, L09): the button turns into a field; typing filters.
     s.tap("Search books and text", "search button")
     s.expect("Searches stay on this phone.", "search open, recent searches")
@@ -282,31 +307,6 @@ def walk(s, engine_sha):
         s.expect("Format", "book details")
         s.shot("04d-details")
         s.tap("Close", "close details")
-
-    # Choosing books (L05) and a new shelf for them (L11).
-    if s.long_press("akkhor-smoke", "book menu again"):
-        s.tap("Select", "book menu: select")
-        s.expect("1 selected", "selection bar")
-        s.tap("Select all", "select all")
-        s.expect("2 selected", "both books chosen")
-        s.shot("04e-select")
-        s.tap("Add 2 books to a shelf", "add to shelf")
-        s.expect("Add 2 books to shelves", "shelf sheet (L11)")
-        s.tap("New shelf", "new shelf field")
-        sh("input text Smoke")
-        time.sleep(1)
-        s.shot("04f-add-to-shelf")
-        s.tap("Done", "shelf sheet done")
-        s.expect("Shelves changed", "shelf toast")
-
-    # Shelves (L10): the new shelf, and the automatic ones as switches.
-    s.tap("Edit", "edit chip")
-    s.expect("My shelves", "shelves page (L10)")
-    s.expect("Reorder Smoke, drag up or down", "the new shelf, with its handle")
-    s.expect("Automatic shelves in Library", "automatic shelves")
-    s.shot("04g-shelves")
-    s.tap("Back to library", "back from shelves")
-    s.expect("akkhor-smoke", "the Library again")
 
     s.tap("Archive", "archive tab")
     s.shot("05-archive-light")

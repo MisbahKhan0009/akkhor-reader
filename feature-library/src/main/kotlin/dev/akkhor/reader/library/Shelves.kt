@@ -197,8 +197,7 @@ internal fun BoxScope.AddToShelfSheet(
             Modifier
                 .padding(8.dp)
                 .fillMaxWidth()
-                .clip(shape)
-                .background(c.glassSolid, shape)
+                .sheetGround(shape)
                 .blockTouches()
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
                 .semantics { paneTitle = title },
