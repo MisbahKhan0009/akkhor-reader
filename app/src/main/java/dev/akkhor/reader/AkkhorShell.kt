@@ -93,15 +93,14 @@ fun AkkhorShell(
             if (markShown) SplashExit(onDone = { markShown = false })
             return@AkTheme
         }
-        // A book opened from the Library; the reader comes in A3.
+        // The book being read; kept across a rotation and a killed process (the reader opens it at its saved place).
         var openBook by rememberSaveable { mutableStateOf<Long?>(null) }
-        if (openBook != null) {
-            BackHandler { openBook = null }
+        openBook?.let { id ->
             ReaderScreen(
-                previousLabel = stringResource(R.string.previous_page),
-                nextLabel = stringResource(R.string.next_page),
-                onPrevious = {},
-                onNext = {},
+                bookId = id,
+                language = language,
+                onClose = { openBook = null },
+                onOpenBook = { openBook = it },
             )
             return@AkTheme
         }
