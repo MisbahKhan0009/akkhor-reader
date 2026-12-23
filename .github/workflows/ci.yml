@@ -239,6 +239,8 @@ jobs:
       # mode last, as the emulator has died at that display change
       # (scripts/smoke.py). When the emulator was gone at the first failed
       # check, and only then, the test runs once more on a fresh one.
+      # Graphics through swangle: with swiftshader_indirect the emulator ended
+      # by itself in most runs (tried side by side, run 51383540227).
       - name: Smoke test
         id: smoke
         continue-on-error: true
@@ -252,7 +254,7 @@ jobs:
           ram-size: 6144M
           heap-size: 512M
           emulator-boot-timeout: 900
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-snapshot -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
@@ -270,7 +272,7 @@ jobs:
           ram-size: 6144M
           heap-size: 512M
           emulator-boot-timeout: 900
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-snapshot -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: python3 -I scripts/smoke.py smoke-apk/debug/app-x86_64-debug.apk screens "$(cat engine.lock)" smoke-apk/release/app-x86_64-release.apk
 
