@@ -279,6 +279,46 @@ class ScreenPagerTest {
     }
 
     @Test
+    fun aRelayoutOfAStandInPageDoesNotMakeItThePlace() {
+        val book = FakeBook(listOf(4, 4))
+        val p = pager(book)
+        // A PDF page with no readable text, asked for in Reflow: page 1 stands in.
+        p.goTo(Target.Place("no such text"))
+        assertEquals("0:0", p.shows)
+        assertTrue(p.isLost)
+        // A new text size, then dark mode, then two at once while the first still draws.
+        book.counts = listOf(6, 6)
+        p.reload()
+        p.reload()
+        val gate = CompletableDeferred<Unit>()
+        book.gate = gate
+        p.reload()
+        p.reload()
+        book.gate = null
+        gate.complete(Unit)
+        assertEquals("0:0", p.shows)
+        assertTrue(p.isLost)
+        assertEquals("no such text", p.anchor)
+        // The reader moves: now it is a place.
+        assertEquals(Turn.MOVED, p.turn(1))
+        assertFalse(p.isLost)
+        assertEquals("0/167", p.anchor)
+    }
+
+    @Test
+    fun aJumpAwayFromAStandInPageIsAPlaceAgain() {
+        val p = pager(FakeBook(listOf(4, 4)))
+        p.goTo(Target.Place("1/500"))
+        p.goTo(Target.Place("no such text"))
+        p.reload()
+        assertTrue(p.isLost)
+        assertEquals("1/500", p.anchor)
+        p.goTo(Target.Screen(ScreenRef(0, 0)))
+        assertFalse(p.isLost)
+        assertEquals("0/0", p.anchor)
+    }
+
+    @Test
     fun aFailedProgressDoesNotLoseAGoodPage() {
         val book = FakeBook(listOf(1, 1, 1, 1)).apply { noProgress = true }
         val p = pager(book)

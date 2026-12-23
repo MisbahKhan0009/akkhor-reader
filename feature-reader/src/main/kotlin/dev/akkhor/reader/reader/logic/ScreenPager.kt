@@ -139,12 +139,19 @@ class ScreenPager<B : Any>(
 
     /** The jump asked for last, until its screen shows. */
     private var going: Target? = null
+
+    /** The jump on its way only draws a lost screen again; it stays lost until the reader moves. */
+    private var standIn = false
     private var owed = 0
     private var forward = true
     private var job: Job? = null
 
     /** Goes to [to]; the screen shown now stays until the new one is drawn. The last call wins. */
-    fun goTo(to: Target) {
+    fun goTo(to: Target) = go(to, standIn = false)
+
+    /** [standIn]: the same screen again in place of one that could not be shown. Showing it is no arrival. */
+    private fun go(to: Target, standIn: Boolean) {
+        this.standIn = standIn
         target = to
         going = to
         if (to is Target.Place) anchor = to.locator
@@ -155,13 +162,12 @@ class ScreenPager<B : Any>(
 
     /** Lays out and draws everything again at the same place: a new size, font or theme. */
     fun reload() {
-        // A jump still on its way wins over the place being left; an
-        // unreadable screen stays, its anchor is somewhere else.
-        val to = going
-            ?: window.current?.takeIf { isLost }?.let { Target.Screen(it.ref) }
-            ?: anchor?.let { Target.Place(it) }
-            ?: window.current?.let { Target.Screen(it.ref) }
-            ?: return
+        // A jump still on its way wins over the place being left.
+        going?.let { return go(it, standIn) }
+        val current = window.current
+        // An unreadable screen stays, and stays lost: its anchor is somewhere else.
+        if (isLost && current != null) return go(Target.Screen(current.ref), standIn = true)
+        val to = anchor?.let { Target.Place(it) } ?: current?.let { Target.Screen(it.ref) } ?: return
         goTo(to)
     }
 
@@ -284,7 +290,7 @@ class ScreenPager<B : Any>(
         if (started != epoch) return
         going = null
         when {
-            !found || drawn.locator == null -> {
+            !found || standIn || drawn.locator == null -> {
                 isLost = true
                 anchor = reached ?: anchor
             }
