@@ -2,8 +2,12 @@ package dev.akkhor.reader.reader
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import dev.akkhor.reader.data.db.PasswordDao
 import dev.akkhor.reader.data.db.PasswordEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -17,32 +21,44 @@ import javax.crypto.spec.GCMParameterSpec
  * fingerprint. Copied to another phone, the stored bytes open nothing.
  */
 internal class PasswordVault(private val dao: PasswordDao) {
-    /** The password kept for [fingerprint]; null when there is none, or its key is gone. */
-    suspend fun find(fingerprint: String): String? {
-        val kept = dao.get(fingerprint) ?: return null
-        return try {
+    /** The password kept for [fingerprint]; null when there is none, or the Keystore cannot open it any more. */
+    suspend fun find(fingerprint: String): String? = keystore {
+        val kept = dao.get(fingerprint) ?: return@keystore null
+        try {
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, kept.iv))
             String(cipher.doFinal(kept.data), Charsets.UTF_8)
         } catch (_: GeneralSecurityException) {
-            // A restored backup or a reset keystore: the password is asked for again.
+            // A reset keystore: the password is asked for again.
             dao.delete(fingerprint)
             null
         }
     }
 
     suspend fun keep(fingerprint: String, password: String) {
-        try {
+        keystore {
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val data = cipher.doFinal(password.toByteArray(Charsets.UTF_8))
             dao.put(PasswordEntity(fingerprint, cipher.iv, data))
-        } catch (_: GeneralSecurityException) {
-            // Not kept; the book is open all the same.
         }
     }
 
-    suspend fun forget(fingerprint: String) = dao.delete(fingerprint)
+    /**
+     * Keystore calls go to another process and take their time, so never
+     * on the main thread. Phones differ in what they throw when it fails:
+     * whatever it is, there is then no kept password, and reading goes on.
+     */
+    private suspend fun <T> keystore(work: suspend () -> T?): T? = withContext(Dispatchers.IO) {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("AkkhorReader", "keystore: ${e.javaClass.simpleName}")
+            null
+        }
+    }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(STORE).apply { load(null) }

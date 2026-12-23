@@ -16,7 +16,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -67,8 +66,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -181,9 +182,9 @@ internal fun ContentsSheet(session: ReaderSession, words: ReaderWords, onPick: (
         val list = rememberLazyListState(initialFirstVisibleItemIndex = (now - 2).coerceAtLeast(0))
         val lowest = remember(all) { all.minOf { it.level } }
         LazyColumn(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(c.fill3),
+            // As tall as its rows, up to the sheet.
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.fill3),
             state = list,
-            contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             itemsIndexed(all) { i, chapter ->
                 val page = session.count?.let { n -> n.chapters.getOrNull(i)?.let { n.numbers.pageOf(it) } }
@@ -389,7 +390,7 @@ private fun Swatch(name: String, page: Color, ink: Color, chosen: Boolean, modif
                 .then(if (chosen) Modifier.border(2.dp, c.accent, shape) else Modifier)
                 .padding(if (chosen) 4.dp else 0.dp)
                 .background(page, if (chosen) RoundedCornerShape(12.dp) else shape)
-                .border(0.5.dp, Color.Black.copy(alpha = 0.16f), if (chosen) RoundedCornerShape(12.dp) else shape),
+                .border(0.5.dp, c.t2.copy(alpha = 0.4f), if (chosen) RoundedCornerShape(12.dp) else shape),
             contentAlignment = Alignment.Center,
         ) { AaMark(ink, 22.dp) }
         AkText(
@@ -484,6 +485,7 @@ internal fun GoToPanel(session: ReaderSession, words: ReaderWords, onDone: () ->
     val current = session.shot?.window?.current
     val here = if (current != null && numbers != null) numbers.pageOf(current.ref) else null
     var text by remember { mutableStateOf(TextFieldValue()) }
+    var wrong by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val still = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
@@ -503,6 +505,7 @@ internal fun GoToPanel(session: ReaderSession, words: ReaderWords, onDone: () ->
             else -> numbers != null && n in 1..numbers.total
         }
         if (!ok) {
+            wrong = true
             scope.launch {
                 if (still) return@launch
                 // Three swings of 4 dp.
@@ -540,7 +543,12 @@ internal fun GoToPanel(session: ReaderSession, words: ReaderWords, onDone: () ->
         ) {
             BasicTextField(
                 text,
-                { if (it.text.length <= 7) text = it },
+                {
+                    if (it.text.length <= 7) {
+                        if (it.text != text.text) wrong = false
+                        text = it
+                    }
+                },
                 Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = name },
                 textStyle = AkTheme.type.title2.copy(color = c.t1),
                 cursorBrush = SolidColor(c.accent),
@@ -557,11 +565,18 @@ internal fun GoToPanel(session: ReaderSession, words: ReaderWords, onDone: () ->
             AkText(if (byPercent) "%" else numbers?.let { "/ " + words.number(it.total) }.orEmpty(), AkTheme.type.callout, color = c.t2)
         }
         val hint = when {
+            wrong && byPercent -> words.of(R.string.go_wrong, 0, 100)
+            wrong && numbers != null -> words.of(R.string.go_wrong, 1, numbers.total)
             byPercent -> words.of(R.string.go_hint_percent, words.number((session.progress * 100).roundToInt()))
             numbers == null || here == null -> stringResource(R.string.go_counting)
             else -> words.of(R.string.go_hint_page, words.number(here), words.number(numbers.total))
         }
-        AkText(words.digits(hint), AkTheme.type.footnote, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), color = c.t2)
+        AkText(
+            words.digits(hint),
+            AkTheme.type.footnote,
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp).semantics { if (wrong) liveRegion = LiveRegionMode.Assertive },
+            color = if (wrong) c.t1 else c.t2,
+        )
         Row(Modifier.align(Alignment.End).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AkButton(stringResource(R.string.cancel), onDone, primary = false)
             AkButton(stringResource(R.string.go), { go() })

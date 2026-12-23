@@ -41,12 +41,16 @@ class ScreenPagerTest {
         // "u/t": place t tenths into unit u.
         override suspend fun find(locator: String): ScreenRef {
             val (u, t) = locator.split('/').map { it.toInt() }
+            if (u in broken) return ScreenRef(u, 0)
             return ScreenRef(u, t * counts[u] / 1000)
         }
 
-        override suspend fun locatorOf(ref: ScreenRef) = "${ref.unit}/${(ref.screen * 1000 + counts[ref.unit] - 1) / counts[ref.unit]}"
+        override suspend fun locatorOf(ref: ScreenRef) = if (ref.unit in broken) error("not laid out") else "${ref.unit}/${(ref.screen * 1000 + counts[ref.unit] - 1) / counts[ref.unit]}"
+
+        var noProgress = false
 
         override suspend fun progressOf(locator: String): Double {
+            if (noProgress) error("no progress")
             val (u, t) = locator.split('/').map { it.toInt() }
             return (u + t / 1000.0) / counts.size
         }
@@ -209,7 +213,9 @@ class ScreenPagerTest {
         assertNull(p.window.current!!.locator)
         // The place kept is the last good one.
         assertEquals("0/500", p.anchor)
+        assertTrue(p.isLost)
         assertEquals(Turn.MOVED, p.turn(1))
+        assertFalse(p.isLost)
         assertEquals("2:0", p.shows)
         assertEquals("2/0", p.anchor)
     }
@@ -229,8 +235,111 @@ class ScreenPagerTest {
         val p = pager(FakeBook(listOf(0, 3)))
         p.goTo(Target.Place("nonsense"))
         assertEquals("1:0", p.shows)
-        assertEquals("1/0", p.anchor)
         assertTrue(p.window.atStart)
+        // Shown, but not taken for the reader's place until a page is turned.
+        assertTrue(p.isLost)
+        assertEquals("nonsense", p.anchor)
+        p.turn(1)
+        assertFalse(p.isLost)
+        assertEquals("1/334", p.anchor)
+    }
+
+    @Test
+    fun aJumpToAnUnreadableUnitShowsItAndKeepsTheOldPlace() {
+        val book = FakeBook(listOf(4, 6, 4)).apply { broken += 1 }
+        val p = pager(book)
+        p.goTo(Target.Place("2/300"))
+        p.goTo(Target.Place("1/500"))
+        // The unit asked for, not the start of the book.
+        assertEquals(ScreenRef(1, 0), p.window.current!!.ref)
+        assertNull(p.window.current!!.size)
+        assertTrue(p.isLost)
+        assertEquals("2/300", p.anchor)
+        // A new size while it shows: still there, and still nothing to save.
+        p.reload()
+        assertEquals(ScreenRef(1, 0), p.window.current!!.ref)
+        assertTrue(p.isLost)
+        // Repaired by nothing, but the reader can go on.
+        p.turn(1)
+        assertEquals("2:0", p.shows)
+        assertEquals("2/0", p.anchor)
+    }
+
+    @Test
+    fun aPlaceThatIsNotInTheBookKeepsTheOldOne() {
+        val p = pager(FakeBook(listOf(4, 4)))
+        p.goTo(Target.Place("1/500"))
+        p.goTo(Target.Place("nonsense"))
+        assertTrue(p.isLost)
+        assertEquals("1/500", p.anchor)
+    }
+
+    @Test
+    fun aFailedProgressDoesNotLoseAGoodPage() {
+        val book = FakeBook(listOf(1, 1, 1, 1)).apply { noProgress = true }
+        val p = pager(book)
+        p.goTo(Target.Place("2/0"))
+        assertEquals("2:0", p.shows)
+        assertNotNull(p.window.current!!.size)
+        assertEquals(0.5, p.window.current!!.progress, 1e-9)
+        assertFalse(p.isLost)
+    }
+
+    @Test
+    fun aNewWindowSizeDuringOpeningKeepsTheSavedPlace() {
+        val book = FakeBook(listOf(10, 10))
+        val start = StartPlace("1/700")
+        // The window's size comes, and again before anything was drawn.
+        val gate = CompletableDeferred<Unit>()
+        book.gate = gate
+        val first = pager(book)
+        first.goTo(start.target(null))
+        first.stop()
+        val second = pager(book)
+        second.goTo(start.target(null))
+        book.gate = null
+        gate.complete(Unit)
+        assertEquals("1:7", second.shows)
+        assertEquals("1/700", second.anchor)
+        // Once shown, the pager's own place counts, not the saved one.
+        start.shown()
+        second.turn(1)
+        assertEquals(Target.Place("1/800"), start.target(second.anchor))
+        assertEquals(Target.Screen(ScreenRef(0, 0)), StartPlace(null).target(null))
+    }
+
+    @Test
+    fun scrollingNeverSkipsAScreenThatWasNotDrawnInTime() {
+        val book = FakeBook(listOf(8))
+        val p = pager(book)
+        p.goTo(Target.Place("0/0"))
+        val s = ScrollPlace(100f)
+        val turn = { by: Int -> p.turn(by, owe = false) }
+        assertTrue(s.move(-60f, turn, false))
+        val gate = CompletableDeferred<Unit>()
+        book.gate = gate
+        // Past the first screen: the second is there, the third is still being drawn.
+        assertTrue(s.move(-60f, turn, false))
+        assertEquals("0:1", p.shows)
+        assertEquals(-20f, s.offset)
+        // A fling meets the screen that is not there yet: it stops at its edge.
+        assertFalse(s.move(-300f, turn, false))
+        assertEquals(-100f, s.offset)
+        book.gate = null
+        gate.complete(Unit)
+        // The draw lands and nothing jumps: no turn was owed.
+        assertEquals("0:1", p.shows)
+        assertEquals(-100f, s.offset)
+        assertTrue(s.move(-10f, turn, false))
+        assertEquals("0:2", p.shows)
+        assertEquals(-10f, s.offset)
+        // And back over the edge.
+        assertTrue(s.move(30f, turn, false))
+        assertEquals("0:1", p.shows)
+        assertEquals(-80f, s.offset)
+        // The ends hold.
+        assertFalse(s.move(-5f, turn, true))
+        assertEquals(0f, s.offset)
     }
 
     @Test

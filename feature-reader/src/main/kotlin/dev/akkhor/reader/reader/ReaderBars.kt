@@ -29,7 +29,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -217,7 +218,11 @@ private fun HoldArrow(
             // A finger has already turned the page on touch down; this is for TalkBack and keyboards.
             onClick = { if (SystemClock.uptimeMillis() - lastTouch > 300) go(false) },
             modifier = Modifier
-                .alpha(if (enabled) 1f else 0.38f)
+                .graphicsLayer {
+                    alpha = if (enabled) 1f else 0.38f
+                    // Without a layer of its own, whose edge would cut the button's shadow to a square.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .semantics { if (!enabled) disabled() }
                 .pointerInput(Unit) {
                     awaitEachGesture {

@@ -540,7 +540,7 @@ class Reader:
         self.expect_page(page, f"go to page {page}")
 
     def leave(self):
-        for _ in range(3):
+        for _ in range(5):
             if self.s.find("Search books and text"):
                 return
             sh("input keyevent KEYCODE_BACK")
@@ -564,6 +564,44 @@ class Reader:
                 return
             time.sleep(1)
         self.s.fail(f"{what}: page {got}, expected {want}")
+
+
+def memory(when):
+    text = sh(f"dumpsys meminfo {PKG}")
+    parts = re.findall(r"(Java Heap|Native Heap|Code|Graphics|TOTAL PSS): +(\d+)", text)
+    print(f"Memory, {when} (debug build): " + ", ".join(f"{k} {int(v) // 1024} MB" for k, v in parts))
+
+
+def in_library(s, title):
+    """Taps the card whose description names [title]; False when it is not on screen."""
+    cards = [b for _, d, b in s.nodes() if title in d and b]
+    if not cards:
+        return False
+    b = cards[-1]
+    sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+    return True
+
+
+def reader_languages(s, r):
+    """The controls and sheets in Bangla and Hindi."""
+    for tag, contents, appearance in (("bn", "সূচিপত্র", "চেহারা"), ("hi", "विषय सूची", "रूप")):
+        sh(f"am force-stop {PKG}")
+        sh(f"cmd locale set-app-locales {PKG} --locales {tag}")
+        sh(f"am start -W -n {PKG}/.MainActivity")
+        time.sleep(5)
+        if not in_library(s, "The Long Walk"):
+            s.fail(f"{tag}: the book is not in the Library")
+            continue
+        time.sleep(4)
+        r.touch(0.5, 0.5, 2)
+        s.expect(contents, f"{tag}: controls")
+        s.shot(f"43-{tag}-controls")
+        s.tap(appearance, f"{tag}: appearance")
+        s.shot(f"44-{tag}-appearance")
+    sh(f"am force-stop {PKG}")
+    sh(f"cmd locale set-app-locales {PKG} --locales en")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(4)
 
 
 def reader_text(s, r):
@@ -617,6 +655,11 @@ def reader_text(s, r):
     sh("input text 7")
     time.sleep(1)
     s.shot("26-go-to")
+    sh("input text 999")
+    s.tap("Go", "go, out of range")
+    s.expect("Type a number from 1 to", "a wrong page number says so")
+    sh("input keyevent " + " ".join(["KEYCODE_DEL"] * 7))
+    sh("input text 7")
     s.tap("Go", "go")
     r.expect_page(7, "go to page 7")
 
@@ -688,6 +731,17 @@ def reader_epub(s, r):
     s.tap("Contents", "contents (S03)")
     s.expect("Reading now", "the current chapter")
     s.shot("32-contents")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    bar = s.find("Position in book")
+    if bar:
+        x = bar[2] - 40
+        drag = subprocess.Popen(["adb", "shell", f"input swipe {x} {bar[1] + 100} {x} {(bar[1] + bar[3]) // 2} 2500"])
+        time.sleep(1.8)
+        s.shot("32b-epub-scrub")
+        drag.wait()
+        time.sleep(1)
+    s.tap("Contents", "contents again")
     s.tap("Chapter 3", "chapter 3")
     time.sleep(1)
     at = r.page()
@@ -725,8 +779,7 @@ def reader_pdf(s, r):
     s.shot("37-pdf-reflow")
     s.tap("Page", "back to pages")
     r.expect_page(3, "the same page after reflow and back")
-    print("Memory with a PDF open:")
-    print("\n".join(ln for ln in sh(f"dumpsys meminfo {PKG}").splitlines() if "TOTAL" in ln or "Native Heap" in ln or "Graphics" in ln))
+    memory("a PDF open")
     r.leave()
 
 
@@ -742,12 +795,14 @@ def reader_comic(s, r):
     s.expect("Start again", "the end card (R11)")
     s.shot("39-end")
     s.tap("Back to library", "to the Library")
-    s.wait_for("Search books and text", "the Library")
+    # The Library as it was: the search is still open.
+    s.expect("Close search", "the search the book was opened from")
+    r.leave()
 
 
 def reader_kindle(s, r):
     """MOBI, AZW3 and FB2 open and turn."""
-    for query, title, what in (("river", "The River Village", "MOBI"), ("azw3", "", "AZW3"), ("fb2", "", "FB2")):
+    for query, title, what in (("kf7", "The River Village", "MOBI"), ("azw3", "", "AZW3"), ("fb2", "", "FB2")):
         s.tap("Search books and text", f"{what}: search")
         sh(f"input text {query}")
         time.sleep(2)
@@ -817,10 +872,12 @@ def reader(s, stages):
     if not s.wait_for("Library", "the Library again"):
         return 1
     time.sleep(8)  # the scan at start
+    memory("the Library open")
     r = Reader(s)
     for name, stage in (
         ("text", reader_text), ("look", reader_look), ("epub", reader_epub), ("pdf", reader_pdf), ("comic", reader_comic),
         ("kindle", reader_kindle), ("locked", reader_locked), ("damaged", reader_damaged), ("place", reader_place),
+        ("languages", reader_languages),
     ):
         if name in stages.passed:
             continue

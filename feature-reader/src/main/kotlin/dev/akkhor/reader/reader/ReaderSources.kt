@@ -2,6 +2,7 @@ package dev.akkhor.reader.reader
 
 import android.graphics.Bitmap
 import dev.akkhor.reader.engine.Book
+import dev.akkhor.reader.engine.EngineError
 import dev.akkhor.reader.engine.LayoutOptions
 import dev.akkhor.reader.engine.PageSize
 import dev.akkhor.reader.reader.logic.PixelSize
@@ -48,8 +49,13 @@ internal class FlowSource(
 
     override suspend fun find(locator: String): ScreenRef {
         val place = if (isPagePlace(locator)) book.convertLocator(locator) else locator
-        val unit = book.chapterOfLocator(place) ?: return ScreenRef(0, 0)
-        screens(unit)
+        val unit = book.chapterOfLocator(place) ?: throw NoSuchElementException("not a place in this book")
+        try {
+            screens(unit)
+        } catch (_: EngineError) {
+            // The unit is known; its screen will say it cannot be read.
+            return ScreenRef(unit, 0)
+        }
         return ScreenRef(unit, book.screenOfLocator(place) ?: 0)
     }
 
@@ -94,12 +100,13 @@ internal class PageSource(
 
     override suspend fun find(locator: String): ScreenRef {
         val place = if (isPagePlace(locator)) locator else book.convertLocator(locator)
-        return ScreenRef(pageOf(place) ?: 0, 0)
+        return ScreenRef(pageOf(place) ?: throw NoSuchElementException("not a page"), 0)
     }
 
     override suspend fun locatorOf(ref: ScreenRef): String = pagePlace(ref.unit)
 
-    override suspend fun progressOf(locator: String): Double = book.progressOf(locator)
+    /** By pages, not asked of the engine, which would read the page's whole text for it. */
+    override suspend fun progressOf(locator: String): Double = (pageOf(locator) ?: 0).toDouble() / unitCount.coerceAtLeast(1)
 
     override suspend fun draw(ref: ScreenRef, bitmap: Bitmap, preview: Boolean): PixelSize {
         val page = pageSize(ref.unit)

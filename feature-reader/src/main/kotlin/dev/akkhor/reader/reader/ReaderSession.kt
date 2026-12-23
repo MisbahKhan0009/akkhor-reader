@@ -3,6 +3,7 @@ package dev.akkhor.reader.reader
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import dev.akkhor.reader.reader.logic.PageWindow
 import dev.akkhor.reader.reader.logic.ReaderAppearance
 import dev.akkhor.reader.reader.logic.ScreenPager
 import dev.akkhor.reader.reader.logic.ScreenRef
+import dev.akkhor.reader.reader.logic.StartPlace
 import dev.akkhor.reader.reader.logic.Target
 import dev.akkhor.reader.reader.logic.Turn
 import dev.akkhor.reader.reader.logic.layoutKey
@@ -178,8 +180,13 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     private var password: String? = null
     private var frame: ReaderFrame? = null
     private var pager: ScreenPager<Bitmap>? = null
+    private var pool: List<Bitmap> = emptyList()
+
+    /** Bitmaps of an earlier size or view, freed once the new page shows. */
+    private var old: List<Bitmap> = emptyList()
     private var flow: FlowSource? = null
     private var pages: PageSource? = null
+    private var start = StartPlace(null)
     private var units = 0
     private var pageCount = 0
     private var saveJob: Job? = null
@@ -264,23 +271,30 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
 
     private suspend fun ready(book: Book, r: BookEntity) {
         val kind = book.format()
-        val info = book.info()
         format = kind
-        canReflow = kind == BookFormat.PDF && info.reflowable
-        if (kind == BookFormat.PDF && look.reflow && !canReflow) look = look.copy(reflow = false)
+        if (kind == BookFormat.PDF && look.reflow) {
+            canReflow = attempt { book.info() }?.reflowable == true
+            if (!canReflow) look = look.copy(reflow = false)
+        }
         if (kind.isPageBook) pageCount = book.count()
         if (!pageView) units = book.chapterCount()
+        // Before anything that can wait: a new window size may come at any moment.
+        start = StartPlace(r.locator)
         stage = Stage.Ready
+        build()
         db.books().markOpened(bookId, System.currentTimeMillis())
-        build(r.locator)
     }
 
     private suspend fun openFile(r: BookEntity, password: String?): Book {
         if (!r.path.startsWith("content:")) return Engine.open(r.path, password)
-        return withContext(Dispatchers.IO) {
-            val fd = app.contentResolver.openFileDescriptor(Uri.parse(r.path), "r") ?: throw FileNotFoundException(r.name)
+        var fd: ParcelFileDescriptor? = null
+        try {
+            withContext(Dispatchers.IO) { fd = app.contentResolver.openFileDescriptor(Uri.parse(r.path), "r") }
+            // Not inside withContext: a cancel there would drop an open book.
             // The engine keeps its own copy of the descriptor.
-            fd.use { Engine.open(it, r.name, password) }
+            return Engine.open(fd ?: throw FileNotFoundException(r.name), r.name, password)
+        } finally {
+            fd?.close()
         }
     }
 
@@ -300,15 +314,15 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     fun setFrame(to: ReaderFrame) {
         if (to == frame || !to.usable) return
         frame = to
-        if (stage == Stage.Ready) build(null)
+        if (stage == Stage.Ready) build()
     }
 
-    /** Makes the pager for the present frame and view, at [place] or where the reader is. */
-    private fun build(place: String?) {
+    /** Makes the pager for the present frame and view, where the reader is. */
+    private fun build() {
         val b = book ?: return
         val f = frame ?: return
         if (stage != Stage.Ready) return
-        val at = pager?.anchor ?: place
+        val at = start.target(pager?.anchor)
         pager?.stop()
         val view = pageView
         val source = if (view) {
@@ -320,13 +334,15 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         }
         val w = if (view) f.pageWidth else f.textWidth
         val h = if (view) f.pageHeight else f.textHeight
-        val pool = List(3) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+        old = old + pool
+        pool = List(3) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+        val mine = pool
         countJob?.cancel()
         countJob = null
         count = null
-        val made = ScreenPager(source, pool, scope) { window, move -> changed(window, move, view, f) }
+        val made = ScreenPager(source, mine, scope) { window, move -> changed(window, move, view, f) }
         pager = made
-        made.goTo(if (at != null) Target.Place(at) else Target.Screen(ScreenRef(0, 0)))
+        made.goTo(at)
     }
 
     private fun changed(window: PageWindow<Bitmap>, move: Move, view: Boolean, f: ReaderFrame) {
@@ -340,12 +356,32 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         } else {
             Shot(window, view, f, theme, original)
         }
+        // A quick small draw shows before the jump is over: the place is not reached yet.
+        if (window.current.sharp && pager?.isLost == false) start.shown()
         if (move != Move.NONE) {
             ended = false
             saveSoon()
         }
+        if (old.isNotEmpty() && pool.any { it === window.current.bitmap }) {
+            val gone = old
+            old = emptyList()
+            val b = book
+            scope.launch { free(gone) { attempt { b?.format() } } }
+        }
         // The neighbours are drawn: now the slower work may use the phone.
         if (countJob == null && (window.next != null || window.atEnd)) startCount()
+    }
+
+    /**
+     * Gives the memory of [gone] back at once, not when the collector
+     * gets to it: a page is some megabytes. Not before the last frame that
+     * showed them is over, and not before [lastCall], which waits in line
+     * behind any draw into them.
+     */
+    private suspend fun free(gone: List<Bitmap>, lastCall: suspend () -> Unit) {
+        delay(300)
+        lastCall()
+        gone.forEach { it.recycle() }
     }
 
     private fun options(f: ReaderFrame): LayoutOptions {
@@ -368,12 +404,12 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     // --- turning and jumping -------------------------------------------------
 
     /** One page forward or back. Past the last page the end card comes up and the book is finished (R11). */
-    fun turn(by: Int): Turn {
+    fun turn(by: Int, owe: Boolean = true): Turn {
         if (ended) {
             if (by < 0) ended = false
             return Turn.AT_END
         }
-        val turned = pager?.turn(by) ?: return Turn.WAITING
+        val turned = pager?.turn(by, owe) ?: return Turn.WAITING
         if (turned == Turn.AT_END) finish()
         return turned
     }
@@ -431,9 +467,9 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         ended = true
         setFinished(true)
         findNext()
-        val anchor = pager?.anchor ?: return
         saveJob?.cancel()
         unsaved = false
+        val anchor = pager?.takeIf { !it.isLost }?.anchor ?: return
         afterwards.launch { db.books().savePosition(bookId, anchor, 1.0) }
     }
 
@@ -441,10 +477,13 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val here = row ?: return
         scope.launch {
             val all = db.books().observeLibrary().first()
-                .filter { it.folder == here.folder && it.supported && !it.isProtected }
-                .sortedBy { it.name.lowercase() }
-            val open = all.filter { it.id != here.id && it.status != BookStatus.FINISHED }
-            nextBook = open.firstOrNull { it.name.lowercase() > here.name.lowercase() } ?: open.firstOrNull()
+            nextBook = withContext(Dispatchers.Default) {
+                val name = here.name.lowercase()
+                val open = all
+                    .filter { it.folder == here.folder && it.supported && !it.isProtected && it.id != here.id && it.status != BookStatus.FINISHED }
+                    .sortedBy { it.name.lowercase() }
+                open.firstOrNull { it.name.lowercase() > name } ?: open.firstOrNull()
+            }
         }
     }
 
@@ -516,7 +555,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
                 look = look.copy(reflow = false)
                 canReflow = false
             }
-            build(null)
+            build()
         }
     }
 
@@ -536,6 +575,8 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val all = units
         countJob = scope.launch {
             if (view) {
+                // Asked for after the first page: for a PDF it can take some hundred milliseconds.
+                if (format == BookFormat.PDF && !canReflow) canReflow = attempt { book?.info() }?.reflowable == true
                 if (chapters.all.isEmpty()) chapters = Chapters(readContents(book ?: return@launch))
                 count = LayoutCount(
                     PageNumbers(IntArray(pageCount) { 1 }),
@@ -637,7 +678,8 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
             saveLook()
         }
         if (!unsaved) return
-        val place = pager?.anchor ?: return
+        // An unreadable screen is not a place: the last good one stays saved.
+        val place = pager?.takeIf { !it.isLost }?.anchor ?: return
         if (shot == null) return
         val progress = progress
         unsaved = false
@@ -663,7 +705,8 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val b = book
         book = null
         // After the calls already running or queued on it.
-        if (b != null) afterwards.launch { b.close() }
+        val gone = pool + old
+        if (b != null) afterwards.launch { free(gone) { b.close() } }
     }
 
     private companion object {

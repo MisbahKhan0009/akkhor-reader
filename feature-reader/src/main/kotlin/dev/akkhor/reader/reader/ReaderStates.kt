@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -190,7 +190,8 @@ private fun FactRow(icon: ImageVector, title: String, line: String) {
 @Composable
 internal fun PasswordPanel(row: BookEntity?, stage: Stage.Password, onOpen: (String, Boolean) -> Unit, onCancel: () -> Unit) {
     val c = AkTheme.colors
-    val field = rememberTextFieldState()
+    // Not saveable: a password has no place in the saved state the system writes.
+    val field = remember { TextFieldState() }
     var seen by rememberSaveable { mutableStateOf(false) }
     var keep by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -373,7 +374,7 @@ internal fun EndCard(
                     val at = row.finishedAt
                     if (finished && at != null) {
                         val day = remember(at) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at)) }
-                        AkText(words.of(R.string.finished_on, day), AkTheme.type.footnote, color = c.t2)
+                        AkText(words.of(R.string.finished_on, words.digits(day)), AkTheme.type.footnote, color = c.t2)
                     }
                 }
                 SwitchKnob(finished)
@@ -401,7 +402,7 @@ internal fun EndCard(
                     }
                     Column(Modifier.weight(1f)) {
                         AkText(next.displayTitle, AkTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
-                        AkText(next.format.uppercase() + " · " + words.percent(next.progress), AkTheme.type.footnote, color = c.t2)
+                        AkText(if (next.status == BookStatus.NEW) next.format.uppercase() else next.format.uppercase() + " · " + words.percent(next.progress), AkTheme.type.footnote, color = c.t2)
                     }
                     AkIcon(AkIcons.ChevronRight, c.t3, size = 14.dp)
                 }

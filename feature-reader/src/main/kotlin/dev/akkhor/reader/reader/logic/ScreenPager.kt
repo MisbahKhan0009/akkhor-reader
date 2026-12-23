@@ -65,7 +65,11 @@ interface ScreenSource<B : Any> {
     /** Screens in [unit]; 0 when it is empty. */
     suspend fun screens(unit: Int): Int
 
-    /** The screen that shows [locator]. */
+    /**
+     * The screen that shows [locator]. When its unit is known but cannot be
+     * laid out: that unit's first screen, which then says so. Throws when
+     * the place is not in this book.
+     */
     suspend fun find(locator: String): ScreenRef
 
     suspend fun locatorOf(ref: ScreenRef): String
@@ -110,6 +114,17 @@ class ScreenPager<B : Any>(
     var anchor: String? = null
         private set
 
+    /** The last [anchor] that was reached and read. */
+    private var reached: String? = null
+
+    /**
+     * What shows could not be read, or is not where the jump was meant to
+     * go. [anchor] is then still the last good place; nothing is to be
+     * saved until a page is read again.
+     */
+    var isLost: Boolean = false
+        private set
+
     /** Grows with every turn and jump; a draw that began before one is out of date after it. */
     private var epoch = 0
     private var target: Target? = null
@@ -132,16 +147,22 @@ class ScreenPager<B : Any>(
 
     /** Lays out and draws everything again at the same place: a new size, font or theme. */
     fun reload() {
-        // A jump still on its way wins over the place being left.
+        // A jump still on its way wins over the place being left; an
+        // unreadable screen stays, its anchor is somewhere else.
         val to = going
+            ?: window.current?.takeIf { isLost }?.let { Target.Screen(it.ref) }
             ?: anchor?.let { Target.Place(it) }
             ?: window.current?.let { Target.Screen(it.ref) }
             ?: return
         goTo(to)
     }
 
-    /** One page forward (+1) or back (-1). */
-    fun turn(by: Int): Turn {
+    /**
+     * One page forward (+1) or back (-1). A page that is not drawn yet is
+     * turned to once it is, unless [owe] is false: scrolling, where the
+     * finger may have gone the other way by then.
+     */
+    fun turn(by: Int, owe: Boolean = true): Turn {
         val w = window
         if (w.current == null || going != null) return Turn.WAITING
         forward = by > 0
@@ -154,7 +175,7 @@ class ScreenPager<B : Any>(
         if (by > 0 && w.atEnd) return Turn.AT_END
         if (by < 0 && w.atStart) return Turn.AT_START
         // One page is owed at most: a held arrow must not run on after release.
-        owed = if (by > 0) 1 else -1
+        if (owe) owed = if (by > 0) 1 else -1
         run()
         return Turn.WAITING
     }
@@ -174,7 +195,7 @@ class ScreenPager<B : Any>(
         } else {
             PageWindow(previous = null, current = w.previous, next = w.current, atStart = false, atEnd = false)
         }
-        window.current?.locator?.let { anchor = it }
+        arrived(window.current?.locator)
         onChange(window, if (by > 0) Move.FORWARD else Move.BACK)
     }
 
@@ -252,8 +273,23 @@ class ScreenPager<B : Any>(
         val drawn = draw(ref, count, free(currentOnly = true), preview = false)
         if (started != epoch) return
         going = null
-        if (to is Target.Screen || !found) drawn.locator?.let { anchor = it }
+        when {
+            !found || drawn.locator == null -> {
+                isLost = true
+                anchor = reached ?: anchor
+            }
+            // The place asked for, not the start of its screen.
+            to is Target.Place -> arrived(to.locator)
+            else -> arrived(drawn.locator)
+        }
         show(drawn, if (window.current?.ref == ref) Move.NONE else Move.JUMP)
+    }
+
+    private fun arrived(locator: String?) {
+        isLost = locator == null
+        if (locator == null) return
+        anchor = locator
+        reached = locator
     }
 
     private fun show(drawn: DrawnScreen<B>, move: Move) {
@@ -300,21 +336,22 @@ class ScreenPager<B : Any>(
     private suspend fun draw(place: Pair<ScreenRef, Int>, bitmap: B, preview: Boolean) = draw(place.first, place.second, bitmap, preview)
 
     private suspend fun draw(ref: ScreenRef, count: Int, bitmap: B, preview: Boolean): DrawnScreen<B> {
-        var locator: String? = null
-        var progress = if (source.unitCount > 1) ref.unit.toDouble() / source.unitCount else 0.0
-        val size = try {
-            // Drawn first: that is what the reader waits for, and for
-            // reflowed text it also lays out the unit the locator needs.
-            val drawn = source.draw(ref, bitmap, preview)
-            locator = source.locatorOf(ref)
-            progress = source.progressOf(locator)
-            drawn
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+        val near = if (source.unitCount > 1) ref.unit.toDouble() / source.unitCount else 0.0
+        // Drawn first: that is what the reader waits for, and for reflowed
+        // text it also lays out the unit the locator needs. Each part may
+        // fail alone: a page whose place in the book is not known still shows.
+        val size = orNull { source.draw(ref, bitmap, preview) }
+        val locator = orNull { source.locatorOf(ref) }
+        val progress = locator?.let { l -> orNull { source.progressOf(l) } } ?: near
         return DrawnScreen(ref, count, locator, progress, bitmap, size, sharp = !preview)
+    }
+
+    private suspend fun <T> orNull(call: suspend () -> T): T? = try {
+        call()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /** A bitmap that is not in the window; it goes to the end of the line. */

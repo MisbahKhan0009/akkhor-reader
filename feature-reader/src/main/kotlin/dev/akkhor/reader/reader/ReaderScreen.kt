@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -265,6 +266,9 @@ private fun OpenBook(
     val place = current?.let { words.place(session, it.ref, session.progress) }.orEmpty()
     val turnLabel = listOf(stringResource(R.string.previous_page), stringResource(R.string.next_page), stringResource(R.string.show_controls))
     val title = session.row?.displayTitle.orEmpty()
+    // Behind an open panel or the tip nothing is there for TalkBack.
+    val covered = panel != Panel.NONE || tip
+    val hidden = if (covered) Modifier.clearAndSetSemantics { } else Modifier
 
     GlassBackdrop(
         modifier = Modifier
@@ -289,9 +293,10 @@ private fun OpenBook(
             if (current != null && current.size == null) {
                 AkText(stringResource(R.string.page_unreadable), AkTheme.type.body, Modifier.align(Alignment.Center), color = AkTheme.colors.t2)
             }
-            if (current != null) Foot(session, words, scrollMode) { 1f - fraction.value }
+            if (current != null) Foot(session, words, scrollMode, hidden) { 1f - fraction.value }
             if (chromeUp && current != null) {
                 Controls(
+                    hidden = hidden,
                     session = session,
                     words = words,
                     title = title,
@@ -418,7 +423,7 @@ private fun OpenBook(
             },
             onPinch = { controls = false },
             onPastEnd = { session.turn(1) },
-            modifier = Modifier.semantics {
+            modifier = if (covered) hidden else Modifier.semantics {
                 contentDescription = reading
                 onClick(turnLabel[2]) {
                     controls = !controls
@@ -444,7 +449,7 @@ private fun subtitle(session: ReaderSession, words: ReaderWords, zoom: PageZoom)
 
 /** The foot of the immersive page (R01): the thin place line at the right edge and the page number. */
 @Composable
-private fun BoxScope.Foot(session: ReaderSession, words: ReaderWords, scrollMode: Boolean, alpha: () -> Float) {
+private fun BoxScope.Foot(session: ReaderSession, words: ReaderWords, scrollMode: Boolean, hidden: Modifier, alpha: () -> Float) {
     val c = AkTheme.colors
     val density = LocalDensity.current
     val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -474,7 +479,7 @@ private fun BoxScope.Foot(session: ReaderSession, words: ReaderWords, scrollMode
         AkText(
             foot,
             AkTheme.type.caption,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = (bottom - 2.dp).coerceAtLeast(6.dp)).graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) },
+            hidden.align(Alignment.BottomCenter).padding(bottom = (bottom - 2.dp).coerceAtLeast(6.dp)).graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) },
             color = c.t2,
             maxLines = 1,
         )
@@ -484,6 +489,8 @@ private fun BoxScope.Foot(session: ReaderSession, words: ReaderWords, scrollMode
 /** R02, R03, R09: the bars, the side bar with its bubble, and the veil under them while the place moves. */
 @Composable
 private fun BoxScope.Controls(
+    /** Takes the bars from TalkBack while a panel is over them. */
+    hidden: Modifier,
     session: ReaderSession,
     words: ReaderWords,
     title: String,
@@ -535,10 +542,10 @@ private fun BoxScope.Controls(
         onReflow = onReflow,
         onLater = onLater,
         onMore = onMore,
-        modifier = Modifier.align(Alignment.TopCenter).padding(top = top + 8.dp).then(fade),
+        modifier = hidden.align(Alignment.TopCenter).padding(top = top + 8.dp).then(fade),
     )
     BoxWithConstraints(
-        Modifier
+        hidden
             .align(Alignment.TopEnd)
             .padding(top = top + 118.dp, bottom = bottom + 96.dp, end = 10.dp)
             .graphicsLayer {
@@ -576,6 +583,6 @@ private fun BoxScope.Controls(
         onContents = onContents,
         onAppearance = onAppearance,
         onLater = onLater,
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 8.dp).then(fade),
+        modifier = hidden.align(Alignment.BottomCenter).padding(bottom = bottom + 8.dp).then(fade),
     )
 }

@@ -44,6 +44,7 @@ import dev.akkhor.reader.design.AkSprings
 import dev.akkhor.reader.reader.logic.Area
 import dev.akkhor.reader.reader.logic.DrawnScreen
 import dev.akkhor.reader.reader.logic.Move
+import dev.akkhor.reader.reader.logic.ScrollPlace
 import dev.akkhor.reader.reader.logic.TapZone
 import dev.akkhor.reader.reader.logic.Tile
 import dev.akkhor.reader.reader.logic.Turn
@@ -82,10 +83,15 @@ internal class PageSlide(private val scope: CoroutineScope) {
         private set
     var width = 1f
 
-    /** Scroll mode (R05): how far the current screen has moved up (below zero), and the height of one. */
+    /** Scroll mode (R05). [scroll] is what the canvas watches. */
+    private val place = ScrollPlace(1f)
     var scroll by mutableFloatStateOf(0f)
         private set
-    var pitch = 1f
+    var pitch: Float
+        get() = place.pitch
+        set(value) {
+            place.pitch = value
+        }
     var scrolling = false
 
     var style = TurnStyle.SLIDE
@@ -98,6 +104,7 @@ internal class PageSlide(private val scope: CoroutineScope) {
             Move.JUMP -> {
                 job?.cancel()
                 offset = 0f
+                place.reset()
                 scroll = 0f
                 fade = 0f
             }
@@ -146,29 +153,10 @@ internal class PageSlide(private val scope: CoroutineScope) {
 
     // --- scroll mode ----------------------------------------------------------
 
-    /** Moves the text by [dy]; screens change as they pass. False when it met an end. */
+    /** Moves the text by [dy]; screens change as they pass. False when it met an end or a screen not drawn yet. */
     fun scrollBy(dy: Float, turn: (Int) -> Turn, atEnd: () -> Boolean): Boolean {
-        var to = scroll + dy
-        var free = true
-        if (to > 0f) {
-            if (turn(-1) == Turn.MOVED) {
-                to -= pitch
-            } else {
-                to = 0f
-                free = false
-            }
-        } else if (to < 0f && atEnd()) {
-            to = 0f
-            free = false
-        } else if (to <= -pitch) {
-            if (turn(1) == Turn.MOVED) {
-                to += pitch
-            } else {
-                to = -pitch
-                free = false
-            }
-        }
-        scroll = to.coerceIn(-pitch, 0f)
+        val free = place.move(dy, turn, atEnd())
+        scroll = place.offset
         return free
     }
 
@@ -186,10 +174,6 @@ internal class PageSlide(private val scope: CoroutineScope) {
 
     fun stop() {
         job?.cancel()
-    }
-
-    fun resetScroll() {
-        scroll = 0f
     }
 }
 
@@ -221,6 +205,10 @@ internal class PageZoom(private val tilePx: Int) {
         tilePage = -1
     }
 
+    private companion object {
+        const val MAX_SPARE = 4
+    }
+
     /** After a pinch: a page left just above fit goes back to fit. */
     fun finish() {
         if ((state?.scale ?: 1f) < ZoomState.ZOOMED) reset()
@@ -248,6 +236,8 @@ internal class PageZoom(private val tilePx: Int) {
                 if (drawn) tiles[t] = into else spare += into
             }
         }
+        // A pan needs a few to draw into; the rest is memory for nothing.
+        while (spare.size > MAX_SPARE) spare.removeAt(spare.size - 1)
     }
 }
 
@@ -373,7 +363,7 @@ internal fun PageCanvas(
                             }
                             Way.SCROLL -> {
                                 val dy = finger.positionChange().y
-                                if (!slide.scrollBy(dy, session::turn) { session.shot?.window?.atEnd == true } && dy < 0f) over -= dy
+                                if (!slide.scrollBy(dy, { by -> session.turn(by, owe = false) }) { session.shot?.window?.atEnd == true } && dy < 0f) over -= dy
                                 finger.consume()
                             }
                             else -> Unit
@@ -393,7 +383,7 @@ internal fun PageCanvas(
                             if (over > 64.dp.toPx() && session.shot?.window?.atEnd == true) {
                                 pastEnd()
                             } else {
-                                slide.fling(speed.calculateVelocity().y, session::turn) { session.shot?.window?.atEnd == true }
+                                slide.fling(speed.calculateVelocity().y, { by -> session.turn(by, owe = false) }) { session.shot?.window?.atEnd == true }
                             }
                         else -> Unit
                     }
@@ -420,7 +410,13 @@ private fun DrawScope.drawShot(shot: Shot, slide: PageSlide, zoom: PageZoom, scr
                 text(shot, current, 0f, y, tools)
                 if (y < 0f) w.next?.let { text(shot, it, 0f, y + pitch, tools) }
             }
+            // Lines come and go through the page's colour (R05), never cut in half.
+            val top = shot.frame.textTop.toFloat()
+            val bottom = top + shot.frame.textHeight
+            soften(ground, top, 28.dp.toPx(), fromTop = true)
+            soften(ground, bottom - 64.dp.toPx(), 64.dp.toPx(), fromTop = false)
         }
+        if (t > 0f) foot(ground, layout, t)
         return
     }
     slide.width = size.width
@@ -444,17 +440,25 @@ private fun DrawScope.drawShot(shot: Shot, slide: PageSlide, zoom: PageZoom, scr
             tools.paint.alpha = 255
         }
     }
-    if (t > 0f && !shot.pages) {
-        // The last lines fade into the page above the bottom row, so no word lies under it.
-        val fade = 24.dp.toPx()
-        drawRect(
-            Brush.verticalGradient(0f to ground.copy(alpha = 0f), 1f to ground, startY = layout.clip - fade, endY = layout.clip),
-            topLeft = Offset(0f, layout.clip - fade),
-            size = Size(size.width, fade),
-            alpha = t.coerceIn(0f, 1f),
-        )
-        drawRect(ground, topLeft = Offset(0f, layout.clip), size = Size(size.width, size.height - layout.clip), alpha = t.coerceIn(0f, 1f))
-    }
+    if (t > 0f && !shot.pages) foot(ground, layout, t)
+}
+
+/** The last lines fade into the page above the bottom row, so no word lies under it (R02). */
+private fun DrawScope.foot(ground: Color, layout: PageLayout, t: Float) {
+    val alpha = t.coerceIn(0f, 1f)
+    soften(ground, layout.clip - 24.dp.toPx(), 24.dp.toPx(), fromTop = false, alpha)
+    drawRect(ground, topLeft = Offset(0f, layout.clip), size = Size(size.width, size.height - layout.clip), alpha = alpha)
+}
+
+/** A band where the page's colour comes in over the lines: strongest at its top, or at its bottom. */
+private fun DrawScope.soften(ground: Color, y: Float, height: Float, fromTop: Boolean, alpha: Float = 1f) {
+    val clear = ground.copy(alpha = 0f)
+    drawRect(
+        Brush.verticalGradient(listOf(if (fromTop) ground else clear, if (fromTop) clear else ground), startY = y, endY = y + height),
+        topLeft = Offset(0f, y),
+        size = Size(size.width, height),
+        alpha = alpha,
+    )
 }
 
 /** One page with its ground, [x] pixels aside; [over] another it casts a soft edge. */
@@ -483,6 +487,7 @@ private fun DrawScope.page(
 
 private fun DrawScope.content(shot: Shot, layout: PageLayout, screen: DrawnScreen<Bitmap>, x: Float, t: Float, zoom: PageZoom?, tools: Brushes) {
     val drawn = screen.size ?: return
+    if (screen.bitmap.isRecycled) return
     if (!shot.pages) {
         recede(shot, layout, t) { text(shot, screen, x, 0f, tools) }
         return
@@ -512,7 +517,7 @@ private fun DrawScope.content(shot: Shot, layout: PageLayout, screen: DrawnScree
 }
 
 private fun DrawScope.text(shot: Shot, screen: DrawnScreen<Bitmap>, x: Float, y: Float, tools: Brushes) {
-    if (screen.size == null) return
+    if (screen.size == null || screen.bitmap.isRecycled) return
     drawContext.canvas.nativeCanvas.drawBitmap(screen.bitmap, shot.frame.textLeft + x, shot.frame.textTop + y, tools.paint)
 }
 
