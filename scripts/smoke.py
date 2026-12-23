@@ -177,6 +177,13 @@ def main():
     # draws in software, and it has died while it was busy drawing.
     sh("wm size 720x1600")
     sh("wm density 280")
+    # Battery saver turns the app's blur off (solid glass, F02): the
+    # emulator died again and again where glass blurs over something that
+    # moves (the search field, the side bar). Night mode stays ours.
+    sh("settings put global battery_saver_constants enable_night_mode=false,force_all_apps_standby=false,force_background_check=false")
+    sh("dumpsys battery unplug")
+    sh("cmd power set-mode 1")
+    print("battery saver:", sh("settings get global low_power"))
     time.sleep(3)
     adb("install", "-r", apk)
     # A small book for the first scan, and All files access granted the
