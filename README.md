@@ -4,8 +4,9 @@ An Android reader for PDF, EPUB, Kindle (MOBI, AZW3), FictionBook, comics
 and text that gets Bangla and Hindi right. Offline (no internet
 permission), light, and built on the [Akkhor engine](https://github.com/MisbahKhan0009/akkhor).
 
-Status: in development, phase A1 (skeleton). See [the plan](docs/PLAN.md)
-and [phase A1](docs/phases/A1.md).
+Status: in development. The Library (A2) and the reader (A3) are built and
+wait for checks on a phone; annotations and search (A4) come next. Start
+with [the handoff](docs/HANDOFF.md) and [the plan](docs/PLAN.md).
 
 ## Modules
 
@@ -14,7 +15,7 @@ and [phase A1](docs/phases/A1.md).
 | `:app` | The activity, the O01 splash, the shell with the tab bar, the interface language |
 | `:design` | Akkhor Glass: tokens, glass, bevel button, tab bar, icons, the mark |
 | `:engine` | `dev.akkhor.Native` (copied from the engine as-is) and the Kotlin wrapper over it |
-| `:data` | Room, DataStore and the scanner (from A2) |
+| `:data` | Room, DataStore, the scanner, covers and kept PDF passwords |
 | `:feature-*` | Onboarding, library, reader, notes and settings screens |
 
 Compose uses `ui`, `foundation` and `animation` only. No Material artifact
@@ -34,7 +35,10 @@ CI on GitHub Actions builds everything on every push
    of each catalog version against the newest release.
 3. **App.** Unit tests, debug and release APKs (R8 and resource
    shrinking, one APK per ABI plus a universal one), no Material in the
-   release dependency graph, no `INTERNET` permission in any APK.
+   release dependency graph, no `INTERNET` and only listed permissions in
+   any APK.
+4. **Emulator.** `scripts/smoke.py` walks the app on Android 14; it does
+   not block, but it is read on every run.
 
 The job summary has the size of every APK and of the arm64 engine
 library. The arm64 debug APK is uploaded as
