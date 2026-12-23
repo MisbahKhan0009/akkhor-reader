@@ -78,6 +78,7 @@ import dev.akkhor.reader.design.AkChip
 import dev.akkhor.reader.design.AkSprings
 import dev.akkhor.reader.design.AkText
 import dev.akkhor.reader.design.AkTheme
+import dev.akkhor.reader.design.LocalReduceMotion
 import dev.akkhor.reader.design.pressScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -195,6 +196,18 @@ private fun LibraryBooks(
     val folderFailedText = stringResource(R.string.toast_folder_failed)
     val shareLimitText = stringResource(R.string.toast_share_limit, LibraryLogic.digits(FileRules.MAX_SHARE.toString(), language))
 
+    // The "+" of L01 and L14. The book is not opened: the list goes to it.
+    var arrived by rememberSaveable { mutableStateOf<Long?>(null) }
+    val addedText = stringResource(R.string.toast_added)
+    val hiddenText = stringResource(R.string.toast_added_hidden)
+    val addFailedText = stringResource(R.string.toast_add_failed)
+    val folderAddedText = stringResource(R.string.toast_folder_added)
+    val folderNotAddedText = stringResource(R.string.toast_folder_not_added)
+    val pickers = rememberBookPickers(
+        onBook = { id -> if (id != null) arrived = id else toast = Toast(addFailedText) },
+        onFolder = { added -> toast = Toast(if (added) folderAddedText else folderNotAddedText) },
+    )
+
     fun setStatus(ids: List<Long>, done: Boolean) {
         scope.launch {
             val books = db.books()
@@ -270,6 +283,20 @@ private fun LibraryBooks(
         val (from, to) = if (chipsPinned) inlineChips to pinnedChips else pinnedChips to inlineChips
         to.scrollToItem(from.firstVisibleItemIndex, from.firstVisibleItemScrollOffset)
     }
+    val reduceMotion = LocalReduceMotion.current
+    val pinnedHeight = barHeight + with(LocalDensity.current) { 64.dp.roundToPx() }
+    LaunchedEffect(arrived, view) {
+        // Room tells the list a moment after the book is added; until then there is nothing to go to.
+        val id = arrived?.takeIf { it in view.byId } ?: return@LaunchedEffect
+        val at = withContext(Dispatchers.Default) { view.shown.indexOfFirst { it.id == id } }
+        toast = Toast(if (at < 0) hiddenText else addedText)
+        if (at >= 0) {
+            // Title, chips and count come before the books, and the hero when there is one; the book stops under the bar.
+            val item = at + if (view.hero == null) 3 else 4
+            if (reduceMotion) gridState.scrollToItem(item, -pinnedHeight) else gridState.animateScrollToItem(item, -pinnedHeight)
+        }
+        arrived = null
+    }
     val chips: @Composable (LazyListState) -> Unit = { row ->
         ShelfChips(view.shelves, settings.filter.shelfId, row, onEdit = { shelvesOpen = true }) { id ->
             scope.launch { settingsStore.setFilter(settings.filter.copy(shelfId = id)) }
@@ -292,18 +319,17 @@ private fun LibraryBooks(
         ) {
             item(span = FullLine, key = "title") {
                 // The large title, 20 dp from the screen edge like every top-level screen.
-                AkText(
-                    title,
-                    AkTheme.type.largeTitle,
+                Row(
                     Modifier
                         .statusBarsPadding()
                         .padding(top = 8.dp, start = 4.dp)
-                        .heightIn(min = 52.dp)
                         // While choosing, "Select books" stands in this place (L05).
-                        .alpha(if (selection == null) 1f else 0f)
-                        .semantics { heading() },
-                    maxLines = 1,
-                )
+                        .alpha(if (selection == null) 1f else 0f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AkText(title, AkTheme.type.largeTitle, Modifier.weight(1f).heightIn(min = 52.dp).semantics { heading() }, maxLines = 1)
+                    if (selection == null && !searching) AddBooksButton(pickers)
+                }
             }
             if (hero != null) {
                 item(span = FullLine, key = "hero") {
@@ -394,7 +420,9 @@ private fun LibraryBooks(
                     selection = if (all) chosen - ids else chosen + ids
                 }
             } else {
-                CompactTitle(title) { scope.launch { gridState.animateScrollToItem(0) } }
+                CompactTitle(title, onTop = { scope.launch { gridState.animateScrollToItem(0) } }) {
+                    if (!searching) AddBooksButton(pickers)
+                }
             }
             if (chipsPinned) Box(Modifier.padding(horizontal = 16.dp)) { chips(pinnedChips) }
         }
@@ -560,15 +588,18 @@ private fun CompactBar(visible: Boolean, content: @Composable () -> Unit) {
     }
 }
 
-/** L14: the 17 dp centred title; a tap goes back to the top. */
+/** L14: the 17 dp centred title, a tap on it goes back to the top; [end] is the "+" at the right. */
 @Composable
-private fun CompactTitle(title: String, onTop: () -> Unit) {
+private fun CompactTitle(title: String, onTop: () -> Unit, end: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(interaction, indication = null, role = Role.Button, onClick = onTop),
-        contentAlignment = Alignment.Center,
-    ) {
-        AkText(title, AkTheme.type.headline, maxLines = 1)
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.matchParentSize().clickable(interaction, indication = null, role = Role.Button, onClick = onTop),
+            contentAlignment = Alignment.Center,
+        ) {
+            AkText(title, AkTheme.type.headline, maxLines = 1)
+        }
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) { end() }
     }
 }
 
