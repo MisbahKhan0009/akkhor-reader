@@ -178,9 +178,11 @@ private fun LibraryBooks(
     val finished = autoShelfName(AutoShelf.FINISHED)
     LaunchedEffect(view.formats) {
         if (view.formats.isEmpty()) return@LaunchedEffect
-        val names = linkedMapOf(AutoShelf.UNFINISHED to reading, AutoShelf.FINISHED to finished)
-        view.formats.sorted().forEach { names[AutoShelf.format(it)] = it.uppercase() }
-        db.shelves().ensureAuto(names)
+        val formats = view.formats.sorted().associate { AutoShelf.format(it) to it.uppercase() }
+        // On from the start: Reading and PDF, as on the L10 board; the rest wait there as switches.
+        val pdf = AutoShelf.format("pdf")
+        db.shelves().ensureAuto(mapOf(AutoShelf.UNFINISHED to reading) + formats.filterKeys { it == pdf })
+        db.shelves().ensureAuto(mapOf(AutoShelf.FINISHED to finished) + formats, enabled = false)
     }
 
     val removedText = stringResource(R.string.toast_removed)

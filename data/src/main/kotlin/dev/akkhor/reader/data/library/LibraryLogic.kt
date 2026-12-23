@@ -6,7 +6,6 @@ import dev.akkhor.reader.data.db.BookStatus
 import dev.akkhor.reader.data.db.ShelfCount
 import dev.akkhor.reader.data.settings.LibraryFilter
 import dev.akkhor.reader.data.settings.SortOrder
-import java.text.BreakIterator
 import java.text.CollationKey
 import java.text.Collator
 import java.text.Normalizer
@@ -163,11 +162,19 @@ object LibraryLogic {
     /** At most [max] characters as people see them: a cut never splits a conjunct, a matra or an emoji. */
     fun limit(text: String, max: Int = 60): String {
         if (text.length <= max) return text
-        val it = BreakIterator.getCharacterInstance(Locale.ROOT)
-        it.setText(text)
-        val end = if (it.isBoundary(max)) max else it.preceding(max)
-        return text.substring(0, end.coerceAtLeast(0))
+        var end = max
+        while (end > 0 && joined(text[end - 1], text[end])) end--
+        return text.substring(0, end)
     }
+
+    /** Whether [next] belongs to the same letter as [last]. Rules of its own: phones and JDKs disagree about Indic text. */
+    private fun joined(last: Char, next: Char): Boolean =
+        next.isLowSurrogate() || next == ZWJ || next == ZWNJ || next.category in marks || last == ZWJ || last in VIRAMAS
+
+    private val marks = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK)
+
+    /** The Devanagari and the Bengali virama: the next consonant joins them. */
+    private const val VIRAMAS = "\u094D\u09CD"
 
     /** The words a card label uses, from the interface strings. */
     data class LabelWords(val new: String, val finished: String)

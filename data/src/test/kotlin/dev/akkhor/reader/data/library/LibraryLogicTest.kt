@@ -129,6 +129,8 @@ class LibraryLogicTest {
         assertEquals("ab", LibraryLogic.limit("abc", 2))
         // The matra stays with its letter, the emoji stays whole.
         assertEquals("ক", LibraryLogic.limit("ককি", 2))
+        // So does a conjunct: ka, virama, ssa.
+        assertEquals("ক", LibraryLogic.limit("কক্ষ", 3))
         assertEquals("a", LibraryLogic.limit("a\uD83D\uDE00", 2))
     }
 
