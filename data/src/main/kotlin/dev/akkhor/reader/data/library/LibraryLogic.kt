@@ -1,10 +1,13 @@
 package dev.akkhor.reader.data.library
 
+import dev.akkhor.reader.data.db.AutoShelf
 import dev.akkhor.reader.data.db.BookEntity
-import dev.akkhor.reader.data.db.BookShelfEntity
 import dev.akkhor.reader.data.db.BookStatus
+import dev.akkhor.reader.data.db.ShelfCount
 import dev.akkhor.reader.data.settings.LibraryFilter
 import dev.akkhor.reader.data.settings.SortOrder
+import java.text.BreakIterator
+import java.text.CollationKey
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
@@ -31,49 +34,139 @@ object LibraryLogic {
         return sb.toString().lowercase(Locale.ROOT).trim()
     }
 
-    /** Whether [book] matches the typed [query] (L08): title, authors or file name. */
-    fun matches(book: BookEntity, query: String): Boolean {
-        val q = fold(query)
-        if (q.isEmpty()) return true
-        return fold(book.displayTitle).contains(q) ||
-            book.authorList.any { fold(it).contains(q) } ||
-            fold(book.name).contains(q)
+    /**
+     * A book with its text folded once: search and the title and author
+     * orders read these and never fold again. [with] keeps them while the
+     * title, authors and file name stay the same.
+     */
+    class IndexedBook internal constructor(
+        val book: BookEntity,
+        internal val title: String,
+        internal val authors: List<String>,
+        internal val name: String,
+        internal val titleKey: CollationKey,
+        internal val authorKey: CollationKey?,
+    ) {
+        internal fun sameText(other: BookEntity): Boolean =
+            book.title == other.title && book.authors == other.authors && book.name == other.name
+
+        internal fun with(other: BookEntity) = IndexedBook(other, title, authors, name, titleKey, authorKey)
     }
 
-    private val collator: Collator = Collator.getInstance(Locale.ROOT).apply { strength = Collator.SECONDARY }
+    /**
+     * Folds books, once each: a later call folds only the books whose
+     * title, authors or file name changed. Not for two threads at once.
+     */
+    class Index {
+        // One collator per index: Android's is not safe across threads.
+        private val collator: Collator = Collator.getInstance(Locale.ROOT).apply { strength = Collator.SECONDARY }
+        private var known: Map<Long, IndexedBook> = emptyMap()
+
+        /** How many books were folded so far; tests read it. */
+        var folded: Int = 0
+            private set
+
+        fun update(books: List<BookEntity>): List<IndexedBook> {
+            val next = HashMap<Long, IndexedBook>(books.size * 2)
+            val out = books.map { b ->
+                val old = known[b.id]
+                val entry = when {
+                    old == null || !old.sameText(b) -> make(b)
+                    old.book == b -> old
+                    else -> old.with(b)
+                }
+                next[b.id] = entry
+                entry
+            }
+            known = next
+            return out
+        }
+
+        private fun make(book: BookEntity): IndexedBook {
+            folded++
+            val title = fold(book.displayTitle)
+            val authors = book.authorList.map { fold(it) }
+            return IndexedBook(
+                book = book,
+                title = title,
+                authors = authors,
+                name = fold(book.name),
+                titleKey = collator.getCollationKey(title),
+                authorKey = authors.firstOrNull()?.let { collator.getCollationKey(it) },
+            )
+        }
+    }
+
+    /** The books whose title, authors or file name hold the typed [query] (L08), by title. */
+    fun search(books: List<IndexedBook>, query: String): List<IndexedBook> {
+        val q = fold(query)
+        val found = if (q.isEmpty()) books else books.filter { b -> b.title.contains(q) || b.name.contains(q) || b.authors.any { it.contains(q) } }
+        return sort(found, SortOrder.TITLE)
+    }
+
+    private val byTitle = compareBy<IndexedBook> { it.titleKey }.thenBy { it.book.id }
 
     /** Books in [order]. Titles compare whole characters (grapheme clusters) through a collator, never code units. */
-    fun sort(books: List<BookEntity>, order: SortOrder): List<BookEntity> = when (order) {
-        SortOrder.RECENT -> books.sortedWith(compareByDescending<BookEntity> { it.openedAt ?: 0L }.thenByDescending { it.addedAt }.thenBy { it.id })
-        SortOrder.TITLE -> books.sortedWith { a, b -> collator.compare(fold(a.displayTitle), fold(b.displayTitle)) }
-        SortOrder.AUTHOR -> books.sortedWith { a, b ->
-            val c = collator.compare(fold(a.authorList.firstOrNull() ?: "￿"), fold(b.authorList.firstOrNull() ?: "￿"))
-            if (c != 0) c else collator.compare(fold(a.displayTitle), fold(b.displayTitle))
-        }
-        SortOrder.ADDED -> books.sortedWith(compareByDescending<BookEntity> { it.addedAt }.thenBy { it.id })
-        SortOrder.PROGRESS -> books.sortedWith(compareByDescending<BookEntity> { it.progress }.thenByDescending { it.openedAt ?: 0L })
+    fun sort(books: List<IndexedBook>, order: SortOrder): List<IndexedBook> = books.sortedWith(
+        when (order) {
+            SortOrder.RECENT -> compareByDescending<IndexedBook> { it.book.openedAt ?: 0L }.thenByDescending { it.book.addedAt }.thenBy { it.book.id }
+            SortOrder.TITLE -> byTitle
+            // Books without an author come last.
+            SortOrder.AUTHOR -> compareBy<IndexedBook, CollationKey?>(nullsLast()) { it.authorKey }.then(byTitle)
+            SortOrder.ADDED -> compareByDescending<IndexedBook> { it.book.addedAt }.thenBy { it.book.id }
+            SortOrder.PROGRESS -> compareByDescending<IndexedBook> { it.book.progress }.thenByDescending { it.book.openedAt ?: 0L }.thenBy { it.book.id }
+        },
+    )
+
+    /** Whether [book] is on the automatic shelf [key] ([AutoShelf]); no rows are kept for these. */
+    fun onAutoShelf(book: BookEntity, key: String): Boolean = when (key) {
+        AutoShelf.RECENT -> book.openedAt != null
+        // Started and not finished: the shelf called "Reading".
+        AutoShelf.UNFINISHED -> book.status == BookStatus.READING
+        AutoShelf.FINISHED -> book.status == BookStatus.FINISHED
+        else -> AutoShelf.format(book.format) == key
     }
 
-    /** The books [filter] lets through; [membership] links books and shelves. */
-    fun filter(books: List<BookEntity>, filter: LibraryFilter, membership: List<BookShelfEntity>): List<BookEntity> {
-        val onShelf = filter.shelfId?.let { s -> membership.filter { it.shelfId == s }.map { it.bookId }.toSet() }
-        return books.filter { b ->
-            (filter.formats.isEmpty() || b.format in filter.formats) &&
-                (filter.statuses.isEmpty() || b.status in filter.statuses) &&
-                (onShelf == null || b.id in onShelf)
-        }
+    /** What the filter's shelf holds: a rule for an automatic shelf, book ids for a custom one, null for every book. */
+    fun shelfRule(shelfId: Long?, shelves: List<ShelfCount>, booksOf: Map<Long, Set<Long>>): ((BookEntity) -> Boolean)? {
+        // A shelf that is gone filters nothing, so the Library never looks empty because of it.
+        val shelf = shelves.firstOrNull { it.id == shelfId } ?: return null
+        val key = shelf.auto
+        if (key != null) return { onAutoShelf(it, key) }
+        val ids = booksOf[shelf.id].orEmpty()
+        return { it.id in ids }
     }
+
+    /** The books [filter] lets through; [onShelf] is its [shelfRule]. */
+    fun filter(books: List<IndexedBook>, filter: LibraryFilter, onShelf: ((BookEntity) -> Boolean)?): List<IndexedBook> = books.filter { passes(it.book, filter, onShelf) }
+
+    private fun passes(b: BookEntity, filter: LibraryFilter, onShelf: ((BookEntity) -> Boolean)?): Boolean =
+        (filter.formats.isEmpty() || b.format in filter.formats) &&
+            (filter.statuses.isEmpty() || b.status in filter.statuses) &&
+            (onShelf == null || onShelf(b))
 
     /** Counts for L03. Each section's counts ignore that section's own choice, so a choice never hides its neighbours. */
     data class FilterCounts(val formats: Map<String, Int>, val statuses: Map<String, Int>)
 
-    fun counts(books: List<BookEntity>, filter: LibraryFilter, membership: List<BookShelfEntity>): FilterCounts {
-        val forFormats = filter(books, filter.copy(formats = emptySet()), membership)
-        val forStatuses = filter(books, filter.copy(statuses = emptySet()), membership)
-        return FilterCounts(
-            formats = forFormats.groupingBy { it.format }.eachCount(),
-            statuses = forStatuses.groupingBy { it.status }.eachCount(),
-        )
+    fun counts(books: List<IndexedBook>, filter: LibraryFilter, onShelf: ((BookEntity) -> Boolean)?): FilterCounts {
+        val anyFormat = filter.copy(formats = emptySet())
+        val anyStatus = filter.copy(statuses = emptySet())
+        val formats = HashMap<String, Int>()
+        val statuses = HashMap<String, Int>()
+        for (i in books) {
+            if (passes(i.book, anyFormat, onShelf)) formats[i.book.format] = (formats[i.book.format] ?: 0) + 1
+            if (passes(i.book, anyStatus, onShelf)) statuses[i.book.status] = (statuses[i.book.status] ?: 0) + 1
+        }
+        return FilterCounts(formats, statuses)
+    }
+
+    /** At most [max] characters as people see them: a cut never splits a conjunct, a matra or an emoji. */
+    fun limit(text: String, max: Int = 60): String {
+        if (text.length <= max) return text
+        val it = BreakIterator.getCharacterInstance(Locale.ROOT)
+        it.setText(text)
+        val end = if (it.isBoundary(max)) max else it.preceding(max)
+        return text.substring(0, end.coerceAtLeast(0))
     }
 
     /** The words a card label uses, from the interface strings. */
@@ -96,7 +189,12 @@ object LibraryLogic {
         }
     }
 
-    /** ASCII digits in [text] written in the interface [language]'s digits (X09): Bangla ০ to ৯, Hindi ० to ९. */
+    /**
+     * ASCII digits in [text] written in the interface [language]'s digits
+     * (X09): Bangla ০ to ৯, Hindi ० to ९. For numbers and dates only: a
+     * folder or format name in [text] would change too ("Comics 2024",
+     * "AZW3"), so convert the number first and join the name after.
+     */
     fun digits(text: String, language: String): String {
         val zero = when (language) {
             "bn" -> '০'
