@@ -455,7 +455,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
     // --- the look --------------------------------------------------------------
 
     /** A change in Appearance (S05): saved for this book and as the start for the next one, shown at once. */
-    fun setLook(to: ReaderAppearance) {
+    fun changeLook(to: ReaderAppearance) {
         val from = look
         if (to == from) return
         val viewBefore = pageView

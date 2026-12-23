@@ -250,7 +250,7 @@ internal fun AppearanceSheet(session: ReaderSession, words: ReaderWords, onClose
     val view = session.pageView
     Sheet(stringResource(R.string.appearance), 0.56f, onClose) {
         ThemeRow(session.theme, view, session.original) { t ->
-            session.setLook(if (view) look.copy(pageTheme = t?.id) else look.copy(theme = t?.id))
+            session.changeLook(if (view) look.copy(pageTheme = t?.id) else look.copy(theme = t?.id))
         }
         Column(
             Modifier
@@ -260,7 +260,7 @@ internal fun AppearanceSheet(session: ReaderSession, words: ReaderWords, onClose
                 .padding(bottom = 24.dp)
                 .background(AkTheme.colors.fill3, RoundedCornerShape(20.dp)),
         ) {
-            if (!view) TextRows(look, words) { session.setLook(it) }
+            if (!view) TextRows(look, words) { session.changeLook(it) }
             LookRow(stringResource(R.string.page_label), first = view) {
                 SegmentedChoice(
                     listOf(
@@ -269,7 +269,7 @@ internal fun AppearanceSheet(session: ReaderSession, words: ReaderWords, onClose
                         Segment(stringResource(R.string.label_off)),
                     ),
                     look.label.ordinal,
-                    { session.setLook(look.copy(label = PageLabel.entries[it])) },
+                    { session.changeLook(look.copy(label = PageLabel.entries[it])) },
                     Modifier.width(196.dp),
                 )
             }
@@ -424,7 +424,7 @@ internal fun MoreMenu(session: ReaderSession, onGoTo: () -> Unit, onDetails: () 
                     .size(48.dp)
                     .background(if (look.lockRotation) c.accentTint else Color.Transparent, RoundedCornerShape(24.dp))
                     .toggleable(look.lockRotation, remember { MutableInteractionSource() }, indication = null, role = Role.Switch) {
-                        session.setLook(look.copy(lockRotation = it))
+                        session.changeLook(look.copy(lockRotation = it))
                         onDone()
                     }
                     .semantics { contentDescription = lock },
@@ -434,7 +434,7 @@ internal fun MoreMenu(session: ReaderSession, onGoTo: () -> Unit, onDetails: () 
         Hairline(Modifier.padding(end = 16.dp))
         if (session.canReflow) {
             MenuRow(stringResource(if (look.reflow) R.string.show_pages else R.string.reflow_text), ReaderIcons.Reflow) {
-                session.setLook(look.copy(reflow = !look.reflow))
+                session.changeLook(look.copy(reflow = !look.reflow))
                 onDone()
             }
         }

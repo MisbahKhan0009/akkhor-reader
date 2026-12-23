@@ -320,7 +320,7 @@ private fun OpenBook(
                         when {
                             on == look.reflow -> Unit
                             on && !session.canReflow -> say(scan)
-                            else -> session.setLook(look.copy(reflow = on))
+                            else -> session.changeLook(look.copy(reflow = on))
                         }
                     },
                     onLater = { say(later) },
