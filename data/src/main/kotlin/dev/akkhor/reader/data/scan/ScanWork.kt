@@ -347,12 +347,26 @@ object Scans {
 /** Folders the user chose (SAF trees) and books opened from Files. */
 object ChosenFolders {
     /**
+     * Keeps access across restarts: read, and write when the provider
+     * gives it. Writing is only for Delete file (L12); without it that one
+     * action says it could not be done.
+     */
+    private fun keepAccess(context: Context, uri: Uri) {
+        val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, read or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            context.contentResolver.takePersistableUriPermission(uri, read)
+        }
+    }
+
+    /**
      * Keeps read access to [tree] across restarts and stores it as a
      * chosen folder. With access to the whole device both are scanned;
      * without it the chosen folders are the scan scope.
      */
     suspend fun add(context: Context, tree: Uri) = withContext(Dispatchers.IO) {
-        context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        keepAccess(context, tree)
         val id = DocumentsContract.getTreeDocumentId(tree)
         val label = id.substringAfterLast(':').ifEmpty { id }
         AkkhorDatabase.get(context).folders().upsert(listOf(FolderEntity(path = tree.toString(), label = label, chosenByUser = true)))
@@ -365,7 +379,7 @@ object ChosenFolders {
      * ([Scanner.add]), and returns its row id. Covers follow.
      */
     suspend fun addDocument(context: Context, uri: Uri): Long? = withContext(Dispatchers.IO) {
-        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        runCatching { keepAccess(context, uri) }
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "book"
         var size = 0L
         var mtime = 0L

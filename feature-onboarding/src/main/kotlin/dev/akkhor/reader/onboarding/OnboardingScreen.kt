@@ -274,7 +274,8 @@ private fun Access(onGranted: () -> Unit) {
             if (access) startDeviceScan()
         }
     }
-    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { given ->
+        val ok = given[Manifest.permission.READ_EXTERNAL_STORAGE] == true
         access = ok
         if (ok) { startDeviceScan() } else { denied = true }
     }
@@ -299,7 +300,7 @@ private fun Access(onGranted: () -> Unit) {
                         .onFailure { runCatching { context.startActivity(Intent(AndroidSettings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
                 }, Modifier.fillMaxWidth())
             } else {
-                AkButton(stringResource(R.string.onb_allow_storage), { storage.launch(Manifest.permission.READ_EXTERNAL_STORAGE) }, Modifier.fillMaxWidth())
+                AkButton(stringResource(R.string.onb_allow_storage), { storage.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)) }, Modifier.fillMaxWidth())
             }
             AkButton(stringResource(R.string.onb_choose_folders), { tree.launch(null) }, Modifier.fillMaxWidth(), primary = false)
         },
