@@ -171,19 +171,45 @@ class DaoTest {
         assertEquals("/a.pdf", books.get(b.id)!!.path)
         assertEquals("fc", books.byPath("/b.pdf")!!.fingerprint)
         assertEquals(3, books.count())
-        val s = db.shelves().create("S")
-        db.shelves().link(listOf(BookShelfEntity(a.id, s)))
-        books.copyShelves(a.id, b.id)
-        assertEquals(2, db.shelves().rowsOf(s).size)
     }
 
     @Test
-    fun versionOneOpensAsVersionTwoWithItsBooks() = runTest {
+    fun anUnreadCopyGivesItsFileOnlyWhileItIsUnread() = runTest {
+        val books = db.books()
+        val read = add("/a.pdf", "f")
+        val copy = add("/copy.pdf", "f")
+        val s = db.shelves().create("S")
+        db.shelves().link(listOf(BookShelfEntity(copy.id, s)))
+        books.markOpened(read.id, 5)
+        books.savePosition(read.id, "here", 0.6)
+        books.setMissing(listOf(read.id), true)
+        assertFalse("other content by now", books.adopt(read.id, copy.id, "g"))
+        assertTrue(books.scanRows().single { it.id == copy.id }.shelved)
+        assertFalse(books.scanRows().single { it.id == read.id }.shelved)
+        assertTrue(books.adopt(read.id, copy.id, "f"))
+        val now = books.get(read.id)!!
+        assertEquals("/copy.pdf", now.path)
+        assertEquals("here", now.locator)
+        assertFalse(now.missing)
+        assertTrue(books.get(copy.id)!!.missing)
+        assertEquals(2, db.shelves().rowsOf(s).size)
+        val opened = add("/copy2.pdf", "f")
+        books.markOpened(opened.id, 6)
+        assertFalse("it is being read", books.adopt(read.id, opened.id, "f"))
+        assertEquals("/copy2.pdf", books.get(opened.id)!!.path)
+    }
+
+    @Test
+    fun everyOlderVersionOpensWithItsBooks() = runTest {
+        for (version in 1..2) olderVersionOpens(version)
+    }
+
+    private suspend fun olderVersionOpens(version: Int) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-test.db"
         context.deleteDatabase(name)
-        // Version 1 as it shipped, from its committed schema.
-        val v1 = JSONObject(File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/1.json").readText()).getJSONObject("database")
+        // The old version from its committed schema.
+        val v1 = JSONObject(File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/$version.json").readText()).getJSONObject("database")
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
             val entities = v1.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -201,10 +227,10 @@ class DaoTest {
                 "INSERT INTO book (path, name, folder, format, size, mtime, supported, protected, password_needed, has_cover, progress, status, added_at, missing, removed) " +
                     "VALUES ('/a.pdf', 'a.pdf', 'D', 'pdf', 1, 1, 1, 0, 0, 0, 0.25, 'reading', 1, 0, 0)",
             )
-            old.version = 1
+            old.version = version
         }
         val now = Room.databaseBuilder(context, AkkhorDatabase::class.java, name)
-            .addMigrations(AkkhorDatabase.MIGRATION_1_2)
+            .addMigrations(AkkhorDatabase.MIGRATION_1_2, AkkhorDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         val a = now.books().byPath("/a.pdf")!!
@@ -323,7 +349,7 @@ class DaoTest {
     @Test
     fun theSchemaIsExported() {
         // Room writes it at build time (ksp room.schemaLocation); CI commits it.
-        val schema = File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/2.json")
+        val schema = File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/3.json")
         assertTrue("schema not found at ${schema.absolutePath}", schema.isFile)
         val text = schema.readText()
         for (table in listOf("book", "shelf", "book_shelf", "folder", "recent_search")) {

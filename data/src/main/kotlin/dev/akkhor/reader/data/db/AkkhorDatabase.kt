@@ -9,10 +9,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.akkhor.reader.data.AkkhorData
 
 /**
- * `akkhor.db`, version 2. Every version's schema is exported to
+ * `akkhor.db`, version 3. Every version's schema is exported to
  * `data/schemas/` and committed, and each migration is tested against
  * the one before it. Version 2 adds what the reader keeps per book.
- * Saved PDF passwords are not here: see PasswordStore.
+ * Version 3 drops the password table version 2 had for a day; kept PDF
+ * passwords are in PasswordStore.
  */
 @Database(
     entities = [
@@ -22,7 +23,7 @@ import dev.akkhor.reader.data.AkkhorData
         FolderEntity::class,
         RecentSearchEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AkkhorDatabase : RoomDatabase() {
@@ -37,6 +38,13 @@ abstract class AkkhorDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `book` ADD COLUMN `appearance` TEXT")
                 db.execSQL("ALTER TABLE `book` ADD COLUMN `layout_key` TEXT")
                 db.execSQL("ALTER TABLE `book` ADD COLUMN `screen_counts` TEXT")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `password` (`fingerprint` TEXT NOT NULL, `iv` BLOB NOT NULL, `data` BLOB NOT NULL, PRIMARY KEY(`fingerprint`))")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `password`")
             }
         }
 
@@ -47,7 +55,7 @@ abstract class AkkhorDatabase : RoomDatabase() {
         fun get(context: Context): AkkhorDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(context.applicationContext, AkkhorDatabase::class.java, AkkhorData.DATABASE_NAME)
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

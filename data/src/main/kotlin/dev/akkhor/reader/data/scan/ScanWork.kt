@@ -40,7 +40,7 @@ class RoomScanStore(private val db: AkkhorDatabase) : ScanStore {
         db.books().writeBatch(inserts, updates, contentChanged)
     override suspend fun writeMoves(leaving: Collection<Long>, inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>) =
         db.books().writeMoves(leaving, inserts, updates, contentChanged)
-    override suspend fun copyShelves(from: Long, to: Long) = db.books().copyShelves(from, to)
+    override suspend fun adopt(reader: Long, copy: Long, fingerprint: String) = db.books().adopt(reader, copy, fingerprint)
     override suspend fun setMissing(ids: List<Long>, missing: Boolean) = db.books().setMissing(ids, missing)
     override suspend fun bringBack(id: Long) = db.books().bringBack(id)
     override suspend fun byPath(path: String): Long? = db.books().byPath(path)?.id
@@ -324,6 +324,18 @@ object Scans {
         )
     }
 
+    /**
+     * A scan that begins after this call, also when one is running now:
+     * that one has read its list of folders already.
+     */
+    fun startAgain(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SCAN,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<ScanWorker>().build(),
+        )
+    }
+
     /** Covers after a scan; a new request replaces a waiting one. */
     fun startCovers(context: Context) {
         WorkManager.getInstance(context).enqueueUniqueWork(
@@ -336,8 +348,12 @@ object Scans {
     /** The scan's state: counts while it runs, the result when it ends. */
     fun observe(context: Context): Flow<ScanState> =
         WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(SCAN).map { infos ->
-            val info = infos.lastOrNull() ?: return@map ScanState(running = false, finished = false, books = 0, folders = 0)
-            val running = info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED
+            // One may run while another waits for it (startAgain).
+            val info = infos.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                ?: infos.firstOrNull { !it.state.isFinished }
+                ?: infos.lastOrNull()
+                ?: return@map ScanState(running = false, finished = false, books = 0, folders = 0)
+            val running = !info.state.isFinished
             val data = if (info.state.isFinished) info.outputData else info.progress
             val names = data.getString(ScanWorker.KEY_TOP)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList()
             val counts = data.getIntArray(ScanWorker.KEY_TOP_COUNTS) ?: IntArray(0)
@@ -369,15 +385,15 @@ object ChosenFolders {
 
     /**
      * Keeps read access to [tree] across restarts and stores it as a
-     * chosen folder. With access to the whole device both are scanned;
-     * without it the chosen folders are the scan scope.
+     * chosen folder, scanned together with the device. The scan scope
+     * stays what it is: were it changed here, one added folder could hide
+     * every book outside it.
      */
     suspend fun add(context: Context, tree: Uri) = withContext(Dispatchers.IO) {
         keepAccess(context, tree)
         val id = DocumentsContract.getTreeDocumentId(tree)
         val label = id.substringAfterLast(':').ifEmpty { id }
         AkkhorDatabase.get(context).folders().upsert(listOf(FolderEntity(path = tree.toString(), label = label, chosenByUser = true)))
-        if (!StorageAccess.hasDeviceAccess(context)) Settings(context).setScope(ScanScope.FOLDERS)
     }
 
     /**

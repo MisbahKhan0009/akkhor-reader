@@ -27,6 +27,8 @@ data class ScanRow(
     val fingerprint: String?,
     @ColumnInfo(name = "opened_at") val openedAt: Long?,
     val status: String,
+    /** On any shelf. */
+    val shelved: Boolean,
     val missing: Boolean,
     val removed: Boolean,
 )
@@ -48,7 +50,7 @@ abstract class BookDao {
 
     // --- the scanner -----------------------------------------------------
 
-    @Query("SELECT id, path, tree_uri, name, size, mtime, fingerprint, opened_at, status, missing, removed FROM book")
+    @Query("SELECT id, path, tree_uri, name, size, mtime, fingerprint, opened_at, status, EXISTS (SELECT 1 FROM book_shelf WHERE book_id = book.id) AS shelved, missing, removed FROM book")
     abstract suspend fun scanRows(): List<ScanRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -83,6 +85,26 @@ abstract class BookDao {
 
     @Query("INSERT OR IGNORE INTO book_shelf (book_id, shelf_id) SELECT :to, shelf_id FROM book_shelf WHERE book_id = :from")
     abstract suspend fun copyShelves(from: Long, to: Long)
+
+    /** See ScanStore.adopt. [copy] keeps its row, without a file: its path is its own `moved:` name, never another row's. */
+    @Transaction
+    open suspend fun adopt(reader: Long, copy: Long, fingerprint: String): Boolean {
+        val c = get(copy) ?: return false
+        val r = get(reader) ?: return false
+        val unread = c.openedAt == null && c.status == BookStatus.NEW
+        if (!unread || c.missing || c.removed || c.fingerprint != fingerprint || r.fingerprint != fingerprint || r.removed) return false
+        leavePathPart(listOf(reader, copy))
+        updateFiles(
+            listOf(
+                BookFileUpdate(
+                    reader, c.path, c.treeUri, c.name, c.folder, c.format, c.size, c.mtime, c.fingerprint, c.supported,
+                    c.isProtected, c.passwordNeeded, c.title, c.authors, c.language, c.hasCover,
+                ),
+            ),
+        )
+        copyShelves(copy, reader)
+        return true
+    }
 
     @Query("UPDATE book SET missing = :missing WHERE id IN (:ids)")
     protected abstract suspend fun setMissingPart(ids: List<Long>, missing: Boolean)

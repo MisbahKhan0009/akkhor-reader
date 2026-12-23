@@ -42,7 +42,7 @@ internal fun rememberBookPickers(onBook: suspend (Long?) -> Unit, onFolder: (Boo
         if (uri != null) {
             scope.launch {
                 val added = orNull { ChosenFolders.add(context, uri) } != null
-                if (added) Scans.start(context)
+                if (added) Scans.startAgain(context)
                 folder(added)
             }
         }
