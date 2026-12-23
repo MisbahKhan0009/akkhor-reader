@@ -1,6 +1,7 @@
 package dev.akkhor.reader.data.scan
 
 import dev.akkhor.reader.data.db.BookEntity
+import dev.akkhor.reader.data.db.BookFileUpdate
 import dev.akkhor.reader.data.db.FolderEntity
 import dev.akkhor.reader.data.db.ScanRow
 import kotlinx.coroutines.test.runTest
@@ -30,31 +31,59 @@ class ScannerTest {
         var writes = 0
         private var nextId = 1L
 
-        override suspend fun rows() = books.values.map { ScanRow(it.id, it.path, it.size, it.mtime, it.fingerprint, it.missing, it.removed) }
+        override suspend fun rows() =
+            books.values.map { ScanRow(it.id, it.path, it.treeUri, it.name, it.size, it.mtime, it.fingerprint, it.openedAt, it.missing, it.removed) }
         override suspend fun get(id: Long) = books[id]
-        override suspend fun missingTwin(fingerprint: String, size: Long) =
-            books.values.firstOrNull { it.missing && it.fingerprint == fingerprint && it.size == size }
-        override suspend fun write(inserts: List<BookEntity>, updates: List<BookEntity>) {
+        override suspend fun byPath(path: String) = books.values.firstOrNull { it.path == path }?.id
+        override suspend fun write(inserts: List<BookEntity>, updates: List<BookFileUpdate>, contentChanged: Collection<Long>) {
             writes++
             for (b in inserts) {
                 if (books.values.any { it.path == b.path }) continue
                 val id = nextId++
                 books[id] = b.copy(id = id)
             }
-            for (b in updates) books[b.id] = b
+            // Like Room's partial update: the user's columns are not touched.
+            for (u in updates) {
+                books[u.id] = books[u.id]!!.copy(
+                    path = u.path, treeUri = u.treeUri, name = u.name, folder = u.folder, format = u.format, size = u.size,
+                    mtime = u.mtime, fingerprint = u.fingerprint, supported = u.supported, isProtected = u.isProtected,
+                    passwordNeeded = u.passwordNeeded, title = u.title, authors = u.authors, language = u.language,
+                    hasCover = u.hasCover, missing = u.missing,
+                )
+            }
+            for (id in contentChanged) books[id] = books[id]!!.copy(coverFile = null, coverTint = null, pages = null, lengthChars = null)
         }
-        override suspend fun markMissing(ids: List<Long>) {
-            ids.forEach { id -> books[id]?.let { books[id] = it.copy(missing = true) } }
+        override suspend fun setMissing(ids: List<Long>, missing: Boolean) {
+            ids.forEach { id -> books[id]?.let { books[id] = it.copy(missing = missing) } }
         }
-        override suspend fun saveFolders(folders: List<FolderEntity>) {
+        override suspend fun bringBack(id: Long) {
+            books[id] = books[id]!!.copy(missing = false, removed = false)
+        }
+        override suspend fun saveFolders(folders: List<FolderEntity>, all: Boolean) {
             this.folders = folders
+            allFolders = all
+        }
+        var allFolders = true
+        fun read(id: Long, progress: Double) {
+            books[id] = books[id]!!.copy(progress = progress, status = "reading", locator = "at $progress", openedAt = 5)
         }
         fun byName(name: String) = books.values.single { it.name == name }
     }
 
+    /** Documents behind content URIs: URI to content. */
+    private val documents = HashMap<String, String>()
+
+    private val presence = Presence { path -> if (path.startsWith("content:")) path in documents else File(path).exists() }
+
+    private fun document(uri: String, name: String, content: String, tree: String? = null, dated: Boolean = true): FoundFile {
+        documents[uri] = content
+        val size = if (dated) content.length.toLong() else 0L
+        return FoundFile(uri, name, "Files", tree ?: "files", ScanRules.formatOf(name)!!, size, if (dated) 7L else 0L, tree)
+    }
+
     /** Fingerprint is the content's hash; a file named *.drm.epub is protected. */
     private val inspector = Inspector { f ->
-        val bytes = if (f.treeUri == null) File(f.path).readBytes() else ByteArray(0)
+        val bytes = documents[f.path]?.toByteArray() ?: File(f.path).readBytes()
         Inspection(
             fingerprint = "%016x".format(bytes.contentHashCode().toLong() and 0xFFFFFFFFL),
             formatId = when (f.extFormat) {
@@ -214,10 +243,207 @@ class ScannerTest {
         assertEquals(2, r.missing)
         assertEquals(8, store.books.size)
         assertEquals(2, store.books.values.count { it.missing })
-        // A partial scan marks nothing missing.
-        File(tmp.root, "Download").deleteRecursively()
-        val partial = Scanner(store, inspector).scan(emptySequence(), full = false)
-        assertEquals(0, partial.missing)
+        assertTrue(store.allFolders)
+    }
+
+    @Test
+    fun aFileMovedBetweenTwoScansKeepsItsRow() = runTest {
+        tree()
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val one = store.byName("one.pdf")
+        store.read(one.id, 0.6)
+        File(tmp.root, "Books/PDF").mkdirs()
+        assertTrue(File(tmp.root, "Download/one.pdf").renameTo(File(tmp.root, "Books/PDF/one, renamed.pdf")))
+        val r = Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        assertEquals(1, r.relinked)
+        assertEquals(0, r.added)
+        assertEquals(0, r.missing)
+        assertEquals(8, store.books.size)
+        val after = store.books[one.id]!!
+        assertTrue(after.path.endsWith("Books/PDF/one, renamed.pdf"))
+        assertEquals("one, renamed.pdf", after.name)
+        assertEquals(0.6, after.progress, 0.0)
+        assertEquals("at 0.6", after.locator)
+        assertFalse(after.missing)
+    }
+
+    @Test
+    fun aCopyIsANewBookWhileTheFirstFileIsThere() = runTest {
+        put("Zoo/book.pdf", "same")
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val first = store.byName("book.pdf")
+        store.read(first.id, 0.5)
+        // The copy may be walked before or after the first file.
+        put("Aaa/copy.pdf", "same")
+        put("Zzz/copy2.pdf", "same")
+        val r = Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        assertEquals(2, r.added)
+        assertEquals(0, r.relinked)
+        assertEquals(0.5, store.books[first.id]!!.progress, 0.0)
+        assertTrue(store.books[first.id]!!.path.endsWith("Zoo/book.pdf"))
+        assertEquals(0.0, store.byName("copy.pdf").progress, 0.0)
+    }
+
+    @Test
+    fun twoCopiesThatMoveKeepTheirOwnRowsByName() = runTest {
+        put("A/x.pdf", "same")
+        put("A/y.pdf", "same")
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val x = store.byName("x.pdf").id
+        val y = store.byName("y.pdf").id
+        store.read(y, 0.9)
+        assertTrue(File(tmp.root, "A").renameTo(File(tmp.root, "B")))
+        val r = Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        assertEquals(2, r.relinked)
+        assertTrue(store.books[x]!!.path.endsWith("B/x.pdf"))
+        assertTrue(store.books[y]!!.path.endsWith("B/y.pdf"))
+        assertEquals(0.9, store.books[y]!!.progress, 0.0)
+    }
+
+    @Test
+    fun switchingBetweenDeviceAndChosenFoldersKeepsEveryRow() = runTest {
+        put("Books/a.epub", "a")
+        put("Books/b.pdf", "b")
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val ids = store.books.keys.toSet()
+        ids.forEach { store.read(it, 0.3) }
+        val tree = "content://docs/tree/books"
+        val chosen = listOf(document("$tree/a", "a.epub", "a", tree), document("$tree/b", "b.pdf", "b", tree))
+        // Chosen folders; the files are still on the device, only not walked.
+        val r1 = Scanner(store, inspector, presence).scan(chosen.asSequence())
+        assertEquals(2, r1.relinked)
+        assertEquals(ids, store.books.keys)
+        assertTrue(store.books.values.all { it.treeUri == tree && it.progress == 0.3 && !it.missing })
+        // And back to the whole device.
+        val r2 = Scanner(store, inspector, presence).scan(ScanRules.walk(tmp.root))
+        assertEquals(2, r2.relinked)
+        assertEquals(ids, store.books.keys)
+        assertTrue(store.books.values.all { it.treeUri == null && it.progress == 0.3 && !it.missing })
+    }
+
+    @Test
+    fun aBookAddedFromFilesStaysAndComesBack() = runTest {
+        tree()
+        val store = MemoryStore()
+        val scanner = Scanner(store, inspector, presence)
+        scanner.scan(ScanRules.walk(tmp.root))
+        val file = document("content://files/doc/1", "added.epub", "added")
+        val id = scanner.add(file)!!
+        store.read(id, 0.2)
+        assertEquals(0, scanner.scan(ScanRules.walk(tmp.root)).missing)
+        assertFalse("still there after a full scan", store.books[id]!!.missing)
+        // Its document is gone: missing. It is back: shown again.
+        documents.remove(file.path)
+        assertEquals(1, scanner.scan(ScanRules.walk(tmp.root)).missing)
+        assertTrue(store.books[id]!!.missing)
+        documents[file.path] = "added"
+        scanner.scan(ScanRules.walk(tmp.root))
+        assertFalse(store.books[id]!!.missing)
+        // Missing or removed, adding it again brings the same row back.
+        store.books[id] = store.books[id]!!.copy(missing = true, removed = true)
+        assertEquals(id, scanner.add(file))
+        assertFalse(store.books[id]!!.missing)
+        assertFalse(store.books[id]!!.removed)
+        assertEquals(0.2, store.books[id]!!.progress, 0.0)
+        assertEquals(9, store.books.size)
+    }
+
+    @Test
+    fun aProviderThatDoesNotAnswerIsNotProofThatABookIsGone() = runTest {
+        val store = MemoryStore()
+        val id = Scanner(store, inspector, presence).add(document("content://cloud/1", "c.pdf", "c"))!!
+        val r = Scanner(store, inspector, { null }).scan(emptySequence())
+        assertEquals(0, r.missing)
+        assertFalse(store.books[id]!!.missing)
+    }
+
+    @Test
+    fun addingAFileTheLibraryHasIsThatBook() = runTest {
+        val f = put("Books/a.epub", "a")
+        val store = MemoryStore()
+        val scanner = Scanner(store, inspector, presence)
+        scanner.scan(ScanRules.walk(tmp.root))
+        val a = store.byName("a.epub")
+        store.read(a.id, 0.4)
+        assertEquals(a.id, scanner.add(document("content://files/a", "a.epub", "a")))
+        assertEquals("the path that works stays", a.path, store.books[a.id]!!.path)
+        // Its file is gone: the row follows the picked document.
+        f.delete()
+        assertEquals(a.id, scanner.add(document("content://files/a", "a.epub", "a")))
+        assertEquals("content://files/a", store.books[a.id]!!.path)
+        assertEquals(0.4, store.books[a.id]!!.progress, 0.0)
+        assertEquals(1, store.books.size)
+    }
+
+    @Test
+    fun aFolderThatCannotBeListedIsNotEmpty() = runTest {
+        tree()
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val comics = File(tmp.root, "Comics")
+        val withoutComics = ScanRules.walk(tmp.root).filter { !it.path.startsWith(comics.path) }.toList()
+        val unlisted = Unlisted().apply { folder(comics.path) }
+        val r = Scanner(store, inspector).scan(withoutComics.asSequence(), unlisted)
+        assertEquals(0, r.missing)
+        assertFalse(store.allFolders)
+        // Access lost on the way: no sweep at all.
+        assertEquals(0, Scanner(store, inspector).scan(emptySequence(), canSweep = { false }).missing)
+        // The device could not be walked.
+        assertEquals(0, Scanner(store, inspector).scan(emptySequence(), Unlisted().apply { allFiles() }).missing)
+        assertEquals(8, Scanner(store, inspector).scan(emptySequence()).missing)
+    }
+
+    @Test
+    fun theWalkReportsAFolderItCannotList() {
+        val unlisted = Unlisted()
+        // Listing a file gives null, as an unreadable folder does.
+        val file = put("a.txt")
+        assertEquals(0, ScanRules.walk(file, unlisted = unlisted).count())
+        assertFalse(unlisted.isEmpty)
+    }
+
+    @Test
+    fun whatTheUserDoesDuringAScanStays() = runTest {
+        val f = put("Download/one.pdf")
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val id = store.byName("one.pdf").id
+        f.writeText("a new edition of it")
+        // Removed and read on while the scanner holds the changed file.
+        val slow = Inspector { file ->
+            inspector.inspect(file).also { store.books[id] = store.books[id]!!.copy(removed = true, progress = 0.8, locator = "here") }
+        }
+        Scanner(store, slow).scan(ScanRules.walk(tmp.root))
+        val after = store.books[id]!!
+        assertTrue(after.removed)
+        assertEquals(0.8, after.progress, 0.0)
+        assertEquals("here", after.locator)
+        assertEquals(f.length(), after.size)
+    }
+
+    @Test
+    fun aFileWithoutSizeOrDateIsComparedByContent() = runTest {
+        val tree = "content://cloud/tree"
+        val store = MemoryStore()
+        fun file(content: String) = document("$tree/a", "a.pdf", content, tree, dated = false)
+        Scanner(store, inspector).scan(sequenceOf(file("first")))
+        assertEquals(1, Scanner(store, inspector).scan(sequenceOf(file("first"))).unchanged)
+        assertEquals(1, Scanner(store, inspector).scan(sequenceOf(file("second"))).updated)
+    }
+
+    @Test
+    fun aFileThatCouldNotBeReadIsLookedAtAgain() = runTest {
+        put("Download/a.pdf")
+        val store = MemoryStore()
+        Scanner(store, { throw IllegalStateException("not now") }).scan(ScanRules.walk(tmp.root))
+        assertNull(store.byName("a.pdf").title)
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        assertEquals("Title of a", store.byName("a.pdf").title)
+        assertEquals(1, Scanner(store, inspector).scan(ScanRules.walk(tmp.root)).unchanged)
     }
 
     @Test

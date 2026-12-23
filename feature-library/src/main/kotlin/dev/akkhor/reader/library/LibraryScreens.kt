@@ -331,7 +331,7 @@ fun LibraryScreen(
                                     } else {
                                         books.setStatus(listOf(book.id), BookStatus.NEW, null)
                                     }
-                                    toast = UndoToast(if (finished) finishedText else unreadText, { books.restore(before) })
+                                    toast = UndoToast(if (finished) finishedText else unreadText, { books.restoreStatus(before) })
                                 }
                                 BookAction.REMOVE -> scope.launch {
                                     books.setRemoved(listOf(book.id), true)
@@ -380,7 +380,7 @@ fun LibraryScreen(
                             val books = db.books()
                             val before = books.getAll(ids)
                             books.setStatus(ids, BookStatus.FINISHED, System.currentTimeMillis())
-                            toast = UndoToast(finishedText, { books.restore(before) })
+                            toast = UndoToast(finishedText, { books.restoreStatus(before) })
                         }
                         selection = null
                     }

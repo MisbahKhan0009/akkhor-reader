@@ -28,7 +28,7 @@ data class LibraryFilter(
     val shelfId: Long? = null,
 )
 
-/** The settings A2 keeps; later phases add theirs. */
+/** The settings the app keeps; later phases add theirs. */
 data class AppSettings(
     val onboardingDone: Boolean = false,
     val sort: SortOrder = SortOrder.RECENT,
@@ -36,6 +36,10 @@ data class AppSettings(
     val layout: LibraryLayout = LibraryLayout.GRID,
     val formats: Set<String> = ScanFormats.DEFAULT,
     val scope: ScanScope = ScanScope.DEVICE,
+    /** The reader's look for books without their own (JSON, written by :feature-reader). */
+    val readerAppearance: String? = null,
+    /** Whether the tap zones were explained once (R10). */
+    val readerTipShown: Boolean = false,
 )
 
 /** The formats the scanner looks for by default. */
@@ -62,6 +66,8 @@ class Settings(private val store: DataStore<Preferences>) {
         val layout = stringPreferencesKey("layout")
         val formats = stringSetPreferencesKey("scan_formats")
         val scope = stringPreferencesKey("scan_scope")
+        val readerAppearance = stringPreferencesKey("reader_appearance")
+        val readerTipShown = booleanPreferencesKey("reader_tip_shown")
     }
 
     val flow: Flow<AppSettings> = store.data.map { p ->
@@ -76,6 +82,8 @@ class Settings(private val store: DataStore<Preferences>) {
             layout = enumOr(p[Keys.layout], LibraryLayout.GRID),
             formats = p[Keys.formats] ?: ScanFormats.DEFAULT,
             scope = enumOr(p[Keys.scope], ScanScope.DEVICE),
+            readerAppearance = p[Keys.readerAppearance],
+            readerTipShown = p[Keys.readerTipShown] ?: false,
         )
     }
 
@@ -88,6 +96,10 @@ class Settings(private val store: DataStore<Preferences>) {
     suspend fun setLayout(layout: LibraryLayout) = store.edit { it[Keys.layout] = layout.name }
 
     suspend fun setScope(scope: ScanScope) = store.edit { it[Keys.scope] = scope.name }
+
+    suspend fun setReaderAppearance(json: String) = store.edit { it[Keys.readerAppearance] = json }
+
+    suspend fun setReaderTipShown(shown: Boolean) = store.edit { it[Keys.readerTipShown] = shown }
 
     suspend fun setFormats(formats: Set<String>) = store.edit { it[Keys.formats] = formats }
 

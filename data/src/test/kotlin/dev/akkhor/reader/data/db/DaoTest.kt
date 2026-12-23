@@ -5,10 +5,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,13 +45,159 @@ class DaoTest {
         addedAt = 10,
     )
 
+    private fun fileOf(b: BookEntity) = BookFileUpdate(
+        b.id, b.path, b.treeUri, b.name, b.folder, b.format, b.size, b.mtime, b.fingerprint, b.supported,
+        b.isProtected, b.passwordNeeded, b.title, b.authors, b.language, b.hasCover,
+    )
+
+    private suspend fun add(path: String, fp: String? = null): BookEntity {
+        db.books().insert(listOf(book(path, fp = fp)))
+        return db.books().byPath(path)!!
+    }
+
+    @Test
+    fun theScannerNeverTouchesTheUsersColumns() = runTest {
+        val books = db.books()
+        val a = add("/a.pdf", "f1")
+        val before = fileOf(a).copy(path = "/moved/a.pdf", size = 7)
+        // Read, finished and removed after the scanner looked at the row.
+        books.markOpened(a.id, 50)
+        books.savePosition(a.id, "loc", 0.5)
+        books.setAppearance(a.id, "{}")
+        books.setScreenCounts(a.id, "k", "[1]")
+        books.setStatus(listOf(a.id), BookStatus.FINISHED, 60)
+        books.setRemoved(listOf(a.id), true)
+        books.setCover(a.id, "f1", "f1.webp", 1)
+        books.writeBatch(emptyList(), listOf(before))
+        val b = books.get(a.id)!!
+        assertEquals("/moved/a.pdf", b.path)
+        assertEquals(7L, b.size)
+        assertEquals("loc", b.locator)
+        assertEquals(0.5, b.progress, 0.0)
+        assertEquals(BookStatus.FINISHED, b.status)
+        assertEquals("f1.webp", b.coverFile)
+        assertEquals("[1]", b.screenCounts)
+        assertTrue(b.removed)
+        // New content: the cover and counts go, the place stays.
+        books.writeBatch(emptyList(), listOf(before.copy(fingerprint = "f2")), listOf(a.id))
+        val c = books.get(a.id)!!
+        assertNull(c.coverFile)
+        assertNull(c.screenCounts)
+        assertEquals("loc", c.locator)
+        assertEquals("{}", c.appearance)
+    }
+
+    @Test
+    fun aPathTakenMeanwhileDoesNotStopTheScan() = runTest {
+        val a = add("/a.pdf")
+        val b = add("/b.pdf")
+        db.books().writeBatch(emptyList(), listOf(fileOf(a).copy(path = "/b.pdf"), fileOf(b).copy(title = "B")))
+        assertEquals("/a.pdf", db.books().get(a.id)!!.path)
+        assertEquals("B", db.books().get(b.id)!!.title)
+    }
+
+    @Test
+    fun longListsAreCutIntoParts() = runTest {
+        val books = db.books()
+        val shelves = db.shelves()
+        books.insert(List(2_000) { book("/$it.pdf") })
+        val ids = books.scanRows().map { it.id }
+        assertEquals(2_000, ids.size)
+        books.setMissing(ids, true)
+        assertEquals(0, books.count())
+        books.setMissing(ids, false)
+        books.setStatus(ids, BookStatus.FINISHED, 1)
+        books.setRemoved(ids, true)
+        assertEquals(2_000, books.getAll(ids).count { it.removed && it.status == BookStatus.FINISHED })
+        val s = shelves.create("All of them")
+        val before = shelves.applyShelves(ids, listOf(s), emptyList())
+        assertEquals(2_000, shelves.membership(ids).size)
+        shelves.restoreMembership(ids, before)
+        assertEquals(0, shelves.membership(ids).size)
+        books.delete(ids)
+        assertEquals(0, books.scanRows().size)
+    }
+
+    @Test
+    fun theReaderKeepsThePlace() = runTest {
+        val books = db.books()
+        val a = add("/a.pdf")
+        books.markOpened(a.id, 50)
+        assertEquals(BookStatus.READING, books.get(a.id)!!.status)
+        assertEquals(50L, books.get(a.id)!!.openedAt)
+        books.setStatus(listOf(a.id), BookStatus.FINISHED, 60)
+        books.markOpened(a.id, 70)
+        books.savePosition(a.id, "x", 0.1)
+        assertEquals("a finished book stays finished", BookStatus.FINISHED, books.get(a.id)!!.status)
+        assertEquals("x", books.get(a.id)!!.locator)
+    }
+
+    @Test
+    fun automaticShelvesAreMadeOnce() = runTest {
+        val shelves = db.shelves()
+        shelves.ensureAuto(mapOf(AutoShelf.RECENT to "Recent", AutoShelf.FINISHED to "Finished"))
+        shelves.ensureAuto(mapOf(AutoShelf.RECENT to "Recent", AutoShelf.format("pdf") to "PDF"))
+        val all = shelves.all()
+        assertEquals(listOf(AutoShelf.RECENT, AutoShelf.FINISHED, "format:pdf"), all.map { it.auto })
+        shelves.setEnabled(all[0].id, false)
+        assertFalse(shelves.all()[0].enabled)
+    }
+
+    @Test
+    fun passwordsAreKeptByContent() = runTest {
+        val dao = db.passwords()
+        dao.put(PasswordEntity("f1", byteArrayOf(1), byteArrayOf(2, 3)))
+        dao.put(PasswordEntity("f1", byteArrayOf(4), byteArrayOf(5)))
+        assertEquals(4.toByte(), dao.get("f1")!!.iv[0])
+        dao.delete("f1")
+        assertNull(dao.get("f1"))
+    }
+
+    @Test
+    fun versionOneOpensAsVersionTwoWithItsBooks() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test.db"
+        context.deleteDatabase(name)
+        // Version 1 as it shipped, from its committed schema.
+        val v1 = JSONObject(File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/1.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+            val entities = v1.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val e = entities.getJSONObject(i)
+                val table = e.getString("tableName")
+                old.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = e.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) {
+                    old.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val setup = v1.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+            old.execSQL(
+                "INSERT INTO book (path, name, folder, format, size, mtime, supported, protected, password_needed, has_cover, progress, status, added_at, missing, removed) " +
+                    "VALUES ('/a.pdf', 'a.pdf', 'D', 'pdf', 1, 1, 1, 0, 0, 0, 0.25, 'reading', 1, 0, 0)",
+            )
+            old.version = 1
+        }
+        val now = Room.databaseBuilder(context, AkkhorDatabase::class.java, name)
+            .addMigrations(AkkhorDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+        val a = now.books().byPath("/a.pdf")!!
+        assertEquals(0.25, a.progress, 0.0)
+        assertNull(a.appearance)
+        assertNull(now.passwords().get("none"))
+        now.close()
+        context.deleteDatabase(name)
+    }
+
     @Test
     fun pathsAreUniqueAndBatchesWrite() = runTest {
         val books = db.books()
         books.writeBatch(listOf(book("/a.pdf"), book("/b.pdf"), book("/a.pdf")), emptyList())
         assertEquals(2, books.count())
         val a = books.byPath("/a.pdf")!!
-        books.writeBatch(emptyList(), listOf(a.copy(title = "A")))
+        books.writeBatch(emptyList(), listOf(fileOf(a).copy(title = "A")))
         assertEquals("A", books.get(a.id)!!.title)
         assertEquals(2, books.observeLibrary().first().size)
     }
@@ -62,10 +208,12 @@ class DaoTest {
         books.writeBatch(listOf(book("/a.pdf", fp = "f1"), book("/b.pdf")), emptyList())
         val a = books.byPath("/a.pdf")!!
         val b = books.byPath("/b.pdf")!!
-        books.markMissing(listOf(a.id))
+        books.setMissing(listOf(a.id), true)
         assertEquals(listOf(b.id), books.observeLibrary().first().map { it.id })
-        assertNotNull(books.missingTwin("f1", 100))
-        assertNull(books.missingTwin("f1", 101))
+        books.setRemoved(listOf(a.id), true)
+        books.bringBack(a.id)
+        assertEquals(2, books.count())
+        books.setMissing(listOf(a.id), true)
         books.setRemoved(listOf(b.id), true)
         assertEquals(0, books.count())
         books.setRemoved(listOf(b.id), false)
@@ -76,12 +224,15 @@ class DaoTest {
     fun statusAndItsUndo() = runTest {
         val books = db.books()
         books.writeBatch(listOf(book("/a.pdf")), emptyList())
-        val a = books.byPath("/a.pdf")!!.copy(progress = 0.5, status = BookStatus.READING)
-        books.update(listOf(a))
+        val a = books.byPath("/a.pdf")!!
+        books.savePosition(a.id, "p", 0.5)
         val before = books.getAll(listOf(a.id))
         books.setStatus(listOf(a.id), BookStatus.NEW, null)
         assertEquals(0.0, books.get(a.id)!!.progress, 0.0)
-        books.restore(before)
+        // A cover made while the Undo shows is not lost with it.
+        books.setCover(a.id, null, "c.webp", null)
+        books.restoreStatus(before)
+        assertEquals("c.webp", books.get(a.id)!!.coverFile)
         assertEquals(0.5, books.get(a.id)!!.progress, 0.0)
         assertEquals(BookStatus.READING, books.get(a.id)!!.status)
         books.setStatus(listOf(a.id), BookStatus.FINISHED, 99)
@@ -94,8 +245,12 @@ class DaoTest {
         val books = db.books()
         books.writeBatch(listOf(book("/a.pdf"), book("/b.pdf")), emptyList())
         val a = books.byPath("/a.pdf")!!
-        books.setCover(a.id, "f.webp", 0xFF000000.toInt())
-        assertEquals(listOf("/b.pdf"), books.needingCovers().map { it.path })
+        books.setCover(a.id, "older content", "old.webp", 1)
+        assertNull("a cover of other content is not stored", books.get(a.id)!!.coverFile)
+        books.setCover(a.id, null, "f.webp", 0xFF000000.toInt())
+        assertEquals(listOf(books.byPath("/b.pdf")!!.id), books.needingCovers())
+        assertEquals(1, books.coverUsers("f.webp"))
+        assertEquals(listOf("f.webp"), books.coverFiles())
     }
 
     @Test
@@ -143,10 +298,10 @@ class DaoTest {
     @Test
     fun theSchemaIsExported() {
         // Room writes it at build time (ksp room.schemaLocation); CI commits it.
-        val schema = File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/1.json")
+        val schema = File("schemas/dev.akkhor.reader.data.db.AkkhorDatabase/2.json")
         assertTrue("schema not found at ${schema.absolutePath}", schema.isFile)
         val text = schema.readText()
-        for (table in listOf("book", "shelf", "book_shelf", "folder", "recent_search")) {
+        for (table in listOf("book", "shelf", "book_shelf", "folder", "recent_search", "password")) {
             assertTrue("table $table", text.contains("\"tableName\": \"$table\""))
         }
     }
