@@ -56,7 +56,7 @@ class ScannerTest {
         val shelves = HashSet<Pair<Long, Long>>()
         override suspend fun adopt(reader: Long, copy: Long, fingerprint: String): Boolean {
             val c = books[copy]!!
-            if (c.openedAt != null || c.status != "new" || c.missing || c.removed || c.fingerprint != fingerprint) return false
+            if (c.openedAt != null || c.status != "new" || c.missing || c.fingerprint != fingerprint) return false
             books[copy] = c.copy(path = "moved:$copy", missing = true)
             books[reader] = books[reader]!!.copy(path = c.path, name = c.name, treeUri = c.treeUri, size = c.size, mtime = c.mtime, missing = false)
             shelves += shelves.filter { it.first == copy }.map { reader to it.second }
@@ -447,6 +447,74 @@ class ScannerTest {
                 assertFalse(store.books[id]!!.missing)
             }
         }
+    }
+
+    @Test
+    fun aCorrectedTitleKeepsThePlace() = runTest {
+        val f = put("A/book.pdf", "wrong title inside")
+        put("B/book.pdf", "wrong title inside")
+        val store = MemoryStore()
+        Scanner(store, titled).scan(ScanRules.walk(tmp.root))
+        val id = store.books.values.single { it.path == f.path }.id
+        store.read(id, 0.6)
+        store.read(store.books.values.single { it.path != f.path }.id, 0.1)
+        f.writeText("right name inside")
+        Scanner(store, titled).scan(ScanRules.walk(tmp.root))
+        assertEquals(f.path, store.books[id]!!.path)
+        assertEquals(0.6, store.books[id]!!.progress, 0.0)
+        assertFalse(store.books[id]!!.missing)
+    }
+
+    @Test
+    fun aReadBookWinsOverOldRowsWithItsNewName() = runTest {
+        // The other row was removed from the library, or its file is long gone.
+        for (removed in listOf(true, false)) {
+            tmp.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val first = put("book.pdf", "same")
+            val store = MemoryStore()
+            Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+            val old = store.byName("book.pdf").id
+            if (removed) {
+                store.books[old] = store.books[old]!!.copy(removed = true)
+            } else {
+                store.books[old] = store.books[old]!!.copy(openedAt = 1, status = "reading", progress = 0.01)
+                first.delete()
+                Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+            }
+            val second = put("book (1).pdf", "same")
+            if (!removed) store.books[old] = store.books[old]!!.copy(fingerprint = "changed for a moment")
+            Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+            if (!removed) store.books[old] = store.books[old]!!.copy(fingerprint = store.byName("book (1).pdf").fingerprint)
+            val read = store.byName("book (1).pdf").id
+            store.read(read, 0.6)
+            first.delete()
+            assertTrue(second.renameTo(first))
+            Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+            val shown = store.books.values.single { !it.missing && !it.removed }
+            assertEquals(read, shown.id)
+            assertEquals(0.6, shown.progress, 0.0)
+            assertEquals(first.path, shown.path)
+        }
+    }
+
+    @Test
+    fun theLastReadOfSeveralGoesOnInTheCopy() = runTest {
+        put("a.pdf", "same")
+        put("b.pdf", "same")
+        put("c.pdf", "same")
+        val store = MemoryStore()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val a = store.byName("a.pdf").id
+        val b = store.byName("b.pdf").id
+        store.read(a, 0.01)
+        store.books[a] = store.books[a]!!.copy(openedAt = 1)
+        store.read(b, 0.6)
+        File(tmp.root, "a.pdf").delete()
+        File(tmp.root, "b.pdf").delete()
+        Scanner(store, inspector).scan(ScanRules.walk(tmp.root))
+        val shown = store.books.values.single { !it.missing }
+        assertEquals(b, shown.id)
+        assertEquals(0.6, shown.progress, 0.0)
     }
 
     @Test

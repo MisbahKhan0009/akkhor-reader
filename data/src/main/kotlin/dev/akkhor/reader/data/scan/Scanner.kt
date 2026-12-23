@@ -52,8 +52,8 @@ interface ScanStore {
      * Gives the file of [copy] to [reader], a book whose own file is gone,
      * and drops the row of [copy], which has nothing of its own but its
      * shelves, and those are joined. Both rows are read again in the same
-     * transaction: false, and nothing changes, unless [copy] is on show,
-     * was never opened and still holds the content [fingerprint].
+     * transaction: false, and nothing changes, unless [copy] has its
+     * file, was never opened and still holds the content [fingerprint].
      */
     suspend fun adopt(reader: Long, copy: Long, fingerprint: String): Boolean
     suspend fun setMissing(ids: List<Long>, missing: Boolean)
@@ -170,6 +170,8 @@ class Scanner(
         val waiting = ArrayList<Pair<FoundFile, Inspection>>()
         val taken = HashMap<FoundFile, ScanRow>()
         val seenFiles = HashSet<Long>()
+        // Removed books whose file is still there: not shown, but a read copy can go on in one.
+        val hidden = HashSet<Long>()
         val inserts = ArrayList<BookEntity>()
         val updates = ArrayList<BookFileUpdate>()
         val contentChanged = ArrayList<Long>()
@@ -212,6 +214,7 @@ class Scanner(
                 val undisturbed = row.fingerprint != null && file.isDated && row.size == file.size && row.mtime == file.mtime
                 if (row.removed && undisturbed) {
                     seen += row.id
+                    hidden += row.id
                     if (row.missing) back += row.id
                     continue
                 }
@@ -224,7 +227,9 @@ class Scanner(
                     continue
                 }
                 val look = inspectOrNull(file)
-                if (look?.fingerprint != null && row.fingerprint != null && look.fingerprint != row.fingerprint) {
+                // Other content; or a book back at its place, which a copy read since may have more right to.
+                val returns = row.missing && !row.removed
+                if (look?.fingerprint != null && row.fingerprint != null && (look.fingerprint != row.fingerprint || returns)) {
                     waiting += file to look
                     taken[file] = row
                     count(file)
@@ -232,6 +237,7 @@ class Scanner(
                 }
                 seen += row.id
                 if (row.removed) {
+                    hidden += row.id
                     if (row.missing) back += row.id
                     continue
                 }
@@ -262,7 +268,7 @@ class Scanner(
         // The walk is over: a book not seen by now has moved, or is gone.
         fun match(file: FoundFile, look: Inspection, sameName: Boolean): ScanRow? =
             byContent[look.fingerprint].orEmpty()
-                .filter { it.id !in seen && it.canReturn && (!sameName || it.name == file.name) }
+                .filter { it.id !in seen && it.canReturn && (!sameName || (it.name == file.name && !it.missing && !it.removed)) }
                 .maxWithOrNull(compareBy<ScanRow> { !it.removed }.thenBy { it.openedAt ?: 0L }.thenBy { !it.missing }.thenByDescending { it.id })
         val moved = HashMap<FoundFile, ScanRow>()
         for (sameName in listOf(true, false)) {
@@ -296,7 +302,13 @@ class Scanner(
             val old = store.get(row.id)?.title?.trim().orEmpty()
             val new = look.title?.trim().orEmpty()
             val free = copies.firstOrNull { !it.wasRead && it.id !in promised }
-            val another = if (old.isNotEmpty() && new.isNotEmpty()) !old.equals(new, ignoreCase = true) else free != null || !row.wasUsed
+            val canGoOn = free != null || !row.wasUsed
+            val another = if (old.isNotEmpty() && new.isNotEmpty()) {
+                // A new title on content nobody knew can be the same book with its title corrected.
+                !old.equals(new, ignoreCase = true) && (canGoOn || known)
+            } else {
+                canGoOn
+            }
             if (another && free != null) promised += free.id
             return another
         }
@@ -361,10 +373,11 @@ class Scanner(
         // its own. Once the first file is gone, an unread copy is the book:
         // its file goes to the row that was read. The store looks at both
         // rows again before it hands anything over.
-        for (row in rows) {
+        for (row in rows.sortedByDescending { it.openedAt ?: -1L }) {
             if (!row.wasUsed || row.removed || row.fingerprint == null || row.id in seen || row.id in back) continue
             if (row.id !in lost && !row.missing) continue
-            val copies = byContent[row.fingerprint].orEmpty().filter { it.id in seenFiles && it.id != row.id && it.id !in adopted }
+            val copies = byContent[row.fingerprint].orEmpty().filter { (it.id in seenFiles || it.id in hidden) && it.id != row.id && it.id !in adopted }
+                .sortedBy { it.removed }
             val copy = copies.firstOrNull { store.adopt(row.id, it.id, row.fingerprint) } ?: continue
             adopted += copy.id
             relinked++

@@ -92,7 +92,7 @@ abstract class BookDao {
         val c = get(copy) ?: return false
         val r = get(reader) ?: return false
         val unread = c.openedAt == null && c.status == BookStatus.NEW
-        if (!unread || c.missing || c.removed || c.fingerprint != fingerprint || r.fingerprint != fingerprint || r.removed) return false
+        if (!unread || c.missing || c.fingerprint != fingerprint || r.fingerprint != fingerprint || r.removed) return false
         leavePathPart(listOf(reader, copy))
         updateFiles(
             listOf(
