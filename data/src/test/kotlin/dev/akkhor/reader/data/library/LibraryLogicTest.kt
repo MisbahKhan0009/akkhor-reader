@@ -142,6 +142,9 @@ class LibraryLogicTest {
         assertEquals("48%", LibraryLogic.label(book("a", status = BookStatus.READING, progress = 0.48), words, "en"))
         assertEquals("PDF · 48%", LibraryLogic.label(book("a", format = "pdf", status = BookStatus.READING, progress = 0.48), words, "en"))
         assertEquals("TXT · New", LibraryLogic.label(book("a", format = "txt"), words, "en"))
+        // Opened, still on its first page; then the first pages of a long book.
+        assertEquals("PDF · New", LibraryLogic.label(book("a", format = "pdf", status = BookStatus.READING), words, "en"))
+        assertEquals("1%", LibraryLogic.label(book("a", status = BookStatus.READING, progress = 0.002), words, "en"))
         assertEquals("৪৮%", LibraryLogic.label(book("a", status = BookStatus.READING, progress = 0.48), words, "bn"))
     }
 

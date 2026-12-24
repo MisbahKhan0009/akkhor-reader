@@ -36,15 +36,17 @@ object CoverTint {
         return readable(argb((r / n).toInt(), (g / n).toInt(), (b / n).toInt()))
     }
 
-    /** A tint for a book without a cover, from a hash of its title: the same title, the same tint. */
+    /** The six inks of a cover the app draws itself (docs/design/design-answers.md). */
+    val INKS = intArrayOf(0xFF2F4F4A.toInt(), 0xFF5B3B2E.toInt(), 0xFF3E4A5C.toInt(), 0xFF6B4E1E.toInt(), 0xFF3A3F2C.toInt(), 0xFF4A3036.toInt())
+
+    /** The ink for a book without a cover, from a hash of its title: the same title, the same ink. */
     fun fromTitle(title: String): Int {
         var h = 0x811C9DC5.toInt()
         for (ch in title) {
             h = h xor ch.code
             h *= 0x01000193
         }
-        val hue = ((h ushr 8) % 360).toFloat()
-        return readable(hsl(hue, 0.42f, 0.38f))
+        return INKS[(h ushr 8) % INKS.size]
     }
 
     /** [color] darkened in small steps until white text has [MIN_CONTRAST] on it. */
@@ -74,19 +76,4 @@ object CoverTint {
     }
 
     private fun argb(r: Int, g: Int, b: Int): Int = (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
-
-    private fun hsl(h: Float, s: Float, l: Float): Int {
-        val c = (1 - kotlin.math.abs(2 * l - 1)) * s
-        val x = c * (1 - kotlin.math.abs((h / 60f) % 2 - 1))
-        val m = l - c / 2
-        val (r, g, b) = when {
-            h < 60 -> Triple(c, x, 0f)
-            h < 120 -> Triple(x, c, 0f)
-            h < 180 -> Triple(0f, c, x)
-            h < 240 -> Triple(0f, x, c)
-            h < 300 -> Triple(x, 0f, c)
-            else -> Triple(c, 0f, x)
-        }
-        return argb(((r + m) * 255).toInt(), ((g + m) * 255).toInt(), ((b + m) * 255).toInt())
-    }
 }

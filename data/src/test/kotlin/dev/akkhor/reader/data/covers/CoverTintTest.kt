@@ -33,6 +33,8 @@ class CoverTintTest {
     @Test
     fun theSameTitleGivesTheSameTint() {
         assertEquals(CoverTint.fromTitle("পথের পাঁচালী"), CoverTint.fromTitle("পথের পাঁচালী"))
-        assertTrue(CoverTint.contrastWithWhite(CoverTint.fromTitle("गोदान")) >= CoverTint.MIN_CONTRAST)
+        for (ink in CoverTint.INKS) assertTrue(CoverTint.contrastWithWhite(ink) >= CoverTint.MIN_CONTRAST)
+        // Every ink is used.
+        assertEquals(CoverTint.INKS.toSet(), (1..100).map { CoverTint.fromTitle("Book $it") }.toSet())
     }
 }

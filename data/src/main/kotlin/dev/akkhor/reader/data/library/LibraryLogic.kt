@@ -181,20 +181,25 @@ object LibraryLogic {
 
     /**
      * The card's one meta label (L01): "New", "Finished" or "48%"; PDF and
-     * TXT books also name their format ("PDF · 48%"). Digits follow the
+     * TXT books also name their format ("PDF · 48%"). A book that was
+     * opened and not read further is still "New", and one that was read a
+     * little is at least "1%": "0%" says neither. Digits follow the
      * interface [language].
      */
     fun label(book: BookEntity, words: LabelWords, language: String): String {
         val core = when (book.status) {
             BookStatus.FINISHED -> words.finished
             BookStatus.NEW -> words.new
-            else -> digits("${(book.progress * 100).roundToInt().coerceIn(0, 100)}%", language)
+            else -> if (book.progress > 0) digits("${percent(book.progress)}%", language) else words.new
         }
         return when (book.format) {
             "pdf", "txt" -> "${book.format.uppercase(Locale.ROOT)} · $core"
             else -> core
         }
     }
+
+    /** A [progress] above nothing in whole percent, never "0%". */
+    fun percent(progress: Double): Int = (progress * 100).roundToInt().coerceIn(1, 100)
 
     /**
      * ASCII digits in [text] written in the interface [language]'s digits
