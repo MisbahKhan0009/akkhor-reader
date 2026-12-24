@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back_to_library">Back to library</string>
-    <string name="search_in_book">Search in book</string>
-    <string name="add_bookmark">Add bookmark</string>
     <string name="more">More</string>
     <string name="contents">Contents</string>
     <string name="appearance">Appearance</string>
-    <string name="warm_light">Warm light</string>
-    <string name="share">Share</string>
-    <string name="coming_later">This comes in a later update</string>
     <string name="previous_page">Previous page</string>
     <string name="next_page">Next page</string>
     <string name="position_in_book">Position in book</string>

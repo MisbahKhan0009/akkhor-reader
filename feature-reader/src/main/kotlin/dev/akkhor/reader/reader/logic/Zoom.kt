@@ -15,12 +15,12 @@ data class Area(val left: Float, val top: Float, val width: Float, val height: F
 fun fitScale(pageWidth: Float, pageHeight: Float, width: Float, height: Float): Float =
     if (pageWidth <= 0f || pageHeight <= 0f) 1f else min(width / pageWidth, height / pageHeight)
 
-/** Where something [width] x [height] fits in [box], as large as it goes, in the middle; at the top with [top]. */
-fun fitInto(width: Float, height: Float, box: Area, top: Boolean = false): Area {
+/** Where something [width] x [height] fits in [box], as large as it goes, in the middle. */
+fun fitInto(width: Float, height: Float, box: Area): Area {
     val s = fitScale(width, height, box.width, box.height)
     val w = width * s
     val h = height * s
-    return Area(box.left + (box.width - w) / 2f, if (top) box.top else box.top + (box.height - h) / 2f, w, h)
+    return Area(box.left + (box.width - w) / 2f, box.top + (box.height - h) / 2f, w, h)
 }
 
 /** Between [a] (0) and [b] (1). */

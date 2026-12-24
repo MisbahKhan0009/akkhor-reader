@@ -64,10 +64,10 @@ import kotlinx.coroutines.delay
 
 /** A 48 dp button inside a glass capsule; [open] while its menu or sheet is up. */
 @Composable
-private fun CapsuleButton(label: String, onClick: () -> Unit, open: Boolean = false, content: @Composable () -> Unit) {
+private fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, open: Boolean = false, content: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier
+        modifier
             .size(48.dp)
             .pressScale(interaction)
             .then(if (open) Modifier.background(AkTheme.colors.segment, CircleShape) else Modifier)
@@ -79,9 +79,9 @@ private fun CapsuleButton(label: String, onClick: () -> Unit, open: Boolean = fa
 
 @Composable
 private fun CapsuleButton(icon: ImageVector, label: String, onClick: () -> Unit, open: Boolean = false) =
-    CapsuleButton(label, onClick, open) { AkIcon(icon, AkTheme.colors.t1) }
+    CapsuleButton(label, onClick, open = open) { AkIcon(icon, AkTheme.colors.t1) }
 
-/** The top row (R02, R06): back, the title and place or the PDF's Page and Reflow switch, and the book's actions. */
+/** The top row (R02, R06): back, the title and place or the PDF's Page and Reflow switch, and More. Search and the bookmark join it in A4. */
 @Composable
 internal fun ReaderTopBar(
     title: String,
@@ -92,7 +92,6 @@ internal fun ReaderTopBar(
     moreOpen: Boolean,
     onBack: () -> Unit,
     onReflow: (Boolean) -> Unit,
-    onLater: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -111,7 +110,7 @@ internal fun ReaderTopBar(
                     ),
                     selected = if (reflow) 1 else 0,
                     onSelect = { onReflow(it == 1) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.widthIn(max = 200.dp).fillMaxWidth(),
                     height = 32.dp,
                 )
             } else {
@@ -124,14 +123,12 @@ internal fun ReaderTopBar(
             AkText(subtitle, AkTheme.type.footnote, color = AkTheme.colors.t2, maxLines = 1)
         }
         Row(Modifier.glass(RoundedCornerShape(24.dp))) {
-            CapsuleButton(AkIcons.Search, stringResource(R.string.search_in_book), onLater)
-            CapsuleButton(ReaderIcons.Bookmark, stringResource(R.string.add_bookmark), onLater)
             CapsuleButton(ReaderIcons.More, stringResource(R.string.more), onMore, open = moreOpen)
         }
     }
 }
 
-/** The bottom row (R02): the arrows on both sides of the glass bar. */
+/** The bottom row (R02): the arrows on both sides of the glass bar. Warm light and Share join it in A6 and A5. */
 @Composable
 internal fun ReaderBottomBar(
     canGoBack: Boolean,
@@ -141,7 +138,6 @@ internal fun ReaderBottomBar(
     onHold: (Boolean) -> Unit,
     onContents: () -> Unit,
     onAppearance: () -> Unit,
-    onLater: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -152,13 +148,11 @@ internal fun ReaderBottomBar(
         HoldArrow(AkIcons.ChevronLeft, stringResource(R.string.previous_page), canGoBack, forward = false, words, { held -> onTurn(-1, held) }, onHold)
         Row(
             Modifier.weight(1f).height(60.dp).glass(RoundedCornerShape(30.dp)).padding(6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CapsuleButton(ReaderIcons.Contents, stringResource(R.string.contents), onContents)
-            CapsuleButton(stringResource(R.string.appearance), onAppearance) { AaMark(AkTheme.colors.t1, 19.dp) }
-            CapsuleButton(ReaderIcons.WarmLight, stringResource(R.string.warm_light), onLater)
-            CapsuleButton(ReaderIcons.Share, stringResource(R.string.share), onLater)
+            // Each takes half of the bar, so a tap beside the icon counts too.
+            CapsuleButton(stringResource(R.string.contents), onContents, Modifier.weight(1f)) { AkIcon(ReaderIcons.Contents, AkTheme.colors.t1) }
+            CapsuleButton(stringResource(R.string.appearance), onAppearance, Modifier.weight(1f)) { AaMark(AkTheme.colors.t1, 19.dp) }
         }
         HoldArrow(AkIcons.ChevronRight, stringResource(R.string.next_page), canGoOn, forward = true, words, { held -> onTurn(1, held) }, onHold)
     }

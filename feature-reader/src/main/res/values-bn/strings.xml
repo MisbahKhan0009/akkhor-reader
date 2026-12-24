@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back_to_library">লাইব্রেরিতে ফিরুন</string>
-    <string name="search_in_book">বইয়ে খুঁজুন</string>
-    <string name="add_bookmark">বুকমার্ক যোগ করুন</string>
     <string name="more">আরও</string>
     <string name="contents">সূচিপত্র</string>
     <string name="appearance">চেহারা</string>
-    <string name="warm_light">উষ্ণ আলো</string>
-    <string name="share">শেয়ার</string>
-    <string name="coming_later">এটি পরের কোনো আপডেটে আসবে</string>
     <string name="previous_page">আগের পৃষ্ঠা</string>
     <string name="next_page">পরের পৃষ্ঠা</string>
     <string name="position_in_book">বইয়ে অবস্থান</string>

@@ -252,10 +252,14 @@ internal class PageLayout(val frame: ReaderFrame) {
         Area(frame.px(8f).toFloat(), (frame.insetTop + frame.px(8f)).toFloat(), frame.pageWidth.toFloat(), frame.pageHeight.toFloat()),
     )
 
-    /** R06: x 14 to 340 of 390, under the top bar, above the bottom row. */
+    /**
+     * R06: x 14 to 340 of 390, in the middle between the top bar and the
+     * bottom row. That is the middle of the page without controls too, so
+     * it gets smaller where it is and does not jump up.
+     */
     fun withControls(w: Int, h: Int): Area {
         val top = (frame.insetTop + frame.px(68f)).toFloat()
-        return fitInto(w.toFloat(), h.toFloat(), Area(frame.px(14f).toFloat(), top, (frame.width - frame.px(64f)).toFloat(), clip - top - frame.px(8f)), top = true)
+        return fitInto(w.toFloat(), h.toFloat(), Area(frame.px(14f).toFloat(), top, (frame.width - frame.px(64f)).toFloat(), clip - top - frame.px(8f)))
     }
 }
 

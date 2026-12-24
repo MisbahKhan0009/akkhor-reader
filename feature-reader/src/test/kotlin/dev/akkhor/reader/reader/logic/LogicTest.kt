@@ -147,7 +147,6 @@ class LogicTest {
     fun aPageFitsItsBox() {
         val a = fitInto(600f, 800f, Area(0f, 0f, 1200f, 2000f))
         assertEquals(Area(0f, 200f, 1200f, 1600f), a)
-        assertEquals(0f, fitInto(600f, 800f, Area(0f, 0f, 1200f, 2000f), top = true).top)
         val wide = fitInto(800f, 400f, Area(10f, 10f, 400f, 400f))
         assertEquals(400f, wide.width)
         assertEquals(200f, wide.height)

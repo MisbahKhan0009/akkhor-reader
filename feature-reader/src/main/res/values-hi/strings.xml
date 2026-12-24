@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back_to_library">लाइब्रेरी पर वापस</string>
-    <string name="search_in_book">किताब में खोजें</string>
-    <string name="add_bookmark">बुकमार्क जोड़ें</string>
     <string name="more">और</string>
     <string name="contents">विषय सूची</string>
     <string name="appearance">रूप</string>
-    <string name="warm_light">गर्म रोशनी</string>
-    <string name="share">शेयर करें</string>
-    <string name="coming_later">यह आगे के किसी अपडेट में आएगा</string>
     <string name="previous_page">पिछला पृष्ठ</string>
     <string name="next_page">अगला पृष्ठ</string>
     <string name="position_in_book">किताब में जगह</string>

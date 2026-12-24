@@ -211,7 +211,6 @@ private fun OpenBook(
             message = null
         }
     }
-    val later = stringResource(R.string.coming_later)
     val scan = stringResource(R.string.reflow_scan)
     val noFiles = stringResource(R.string.no_files_app)
 
@@ -329,7 +328,6 @@ private fun OpenBook(
                             else -> session.changeLook(look.copy(reflow = on))
                         }
                     },
-                    onLater = { say(later) },
                     onMore = { panel = if (panel == Panel.MORE) Panel.NONE else Panel.MORE },
                     onContents = { panel = Panel.CONTENTS },
                     onAppearance = { panel = Panel.APPEARANCE },
@@ -509,7 +507,6 @@ private fun BoxScope.Controls(
     onHold: (Boolean) -> Unit,
     onBack: () -> Unit,
     onReflow: (Boolean) -> Unit,
-    onLater: () -> Unit,
     onMore: () -> Unit,
     onContents: () -> Unit,
     onAppearance: () -> Unit,
@@ -542,7 +539,6 @@ private fun BoxScope.Controls(
         moreOpen = moreOpen,
         onBack = onBack,
         onReflow = onReflow,
-        onLater = onLater,
         onMore = onMore,
         modifier = hidden.align(Alignment.TopCenter).padding(top = top + 8.dp).then(fade),
     )
@@ -584,7 +580,6 @@ private fun BoxScope.Controls(
         onHold = onHold,
         onContents = onContents,
         onAppearance = onAppearance,
-        onLater = onLater,
         modifier = hidden.align(Alignment.BottomCenter).padding(bottom = bottom + 8.dp).then(fade),
     )
 }
