@@ -433,6 +433,8 @@ def books(folder):
     walk_text = " ".join(f"Step {i} goes on along the river and past the old mill." for i in range(1, 60))
     lines = ["The Long Walk"] + [f"Paragraph {i}. {walk_text}" for i in range(1, 25)]
     put("long-walk.txt", "\n\n".join(lines).encode())
+    # Bangla, and no cover: the app draws one.
+    put("gram-bn.txt", "নদীর ধারের ছোট গ্রামের গল্প\n\nগ্রামটা ছোট, নদীটা বড়।\n".encode())
     put("three-parts.epub", epub())
     put("many-pages.pdf", pages_pdf(12))
     put("four-panels.cbz", comic())
@@ -735,7 +737,13 @@ def reader_place(s, r):
 
 
 def reader_epub(s, r):
-    """EPUB: contents, chapter edges, scroll mode."""
+    """EPUB: contents, chapter edges, scroll mode. First the covers the app draws, with an author and in Bangla."""
+    for query, name in (("gram", "19-cover-bn"), ("three", "19-cover-author")):
+        s.tap("Search books and text", f"{name}: search")
+        sh(f"input text {query}")
+        time.sleep(2)
+        s.shot(name)
+        r.leave()
     r.open("three", "Three Parts", "EPUB")
     r.tip()
     s.wait_for("Three Parts, Page 1 of", "EPUB open")

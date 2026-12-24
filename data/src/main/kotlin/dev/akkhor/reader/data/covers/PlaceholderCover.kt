@@ -48,9 +48,10 @@ object PlaceholderCover {
 
         val indic = title.any { it in '\u0900'..'\u09FF' }
         val top = H * 0.16f
+        val size = whole(title, W * if (indic) 0.13f else 0.125f)
         // Four lines, or as many as end above the rule.
         val name = (4 downTo 1).asSequence()
-            .map { layout(title, W * if (indic) 0.13f else 0.125f, if (indic) 1.45f else 1.2f, 1f, it) }
+            .map { layout(title, size, if (indic) 1.45f else 1.2f, 1f, it) }
             .first { it.lineCount == 1 || top + it.height < RULE - H * 0.02f }
         canvas.place(name, top)
 
@@ -61,6 +62,16 @@ object PlaceholderCover {
             canvas.place(small, H - inset - W * 0.05f - small.height)
         }
         return bitmap
+    }
+
+    /** [size], or as much smaller, down to two thirds, as keeps the longest word on one line. */
+    private fun whole(title: String, size: Float): Float {
+        val paint = TextPaint().apply {
+            typeface = serif
+            textSize = size
+        }
+        val longest = title.split(' ').maxOf { paint.measureText(it) }
+        return size * ((W - 2 * SIDE - 1) / longest.coerceAtLeast(1f)).coerceIn(0.66f, 1f)
     }
 
     private fun faded(alpha: Float): Int = (TEXT and 0xFFFFFF) or ((alpha * 255).toInt() shl 24)
