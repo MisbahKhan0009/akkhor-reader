@@ -26,7 +26,11 @@ detail is in the documents it points to.
    [reviews/A2.md](reviews/A2.md), commit `1ef15a9`) have tests but were
    not reviewed by anyone who did not write them. N7 in
    [reviews/A3.md](reviews/A3.md) was.
-4. **Write `docs/phases/A4.md`** and push it before any A4 code.
+4. **Answer the proposals** of the
+   [design review](reviews/design-2026-12.md): five things in the spec
+   itself. The faults it found in the app are fixed
+   ([A3b](phases/A3b.md)); the database is at version 4 since then.
+5. **Write `docs/phases/A4.md`** and push it before any A4 code.
 
 ### Phone check
 
@@ -48,13 +52,15 @@ release build when it counts.
 
 ## What is not built
 
-- Reader: search, bookmark, warm light and share say "This comes in a
-  later update" (A4, A5, A6). Links and footnotes do nothing when tapped.
+- Reader: search and bookmark (A4), share (A5) and warm light (A6). Their
+  buttons are hidden until then (A3b): add them back in `ReaderBars.kt`,
+  with their words in three languages. Links and footnotes do nothing when tapped.
   The card that grows into the reader (R10) and the page bubble of a fast
   scroll (R05) are missing.
 - Library: the cover moving between grid and list, language shelves,
   sort by size, scrolling the Shelves page while dragging.
-- Notes tab, Settings tab, Archive, landscape: later phases.
+- Notes (A4), Archive and the rest of Settings, landscape (A6). The first
+  two have no tab until then: the list of tabs is in `AkkhorShell.kt`.
 
 ## Known limits and risks
 

@@ -38,9 +38,21 @@ about the spec itself waits there for the owner.
   in the reader's titles.
 - R10 and R05's bubble, still open from A3.
 
+## Added while doing it
+
+- A long word of a title made the drawn cover break it in the middle
+  ("akkhor-smo / ke"). The title now gets smaller, down to two thirds,
+  until its longest word fits.
+- A book that is opened and still on its first page says "New" on its
+  card and stays under "Reading" in the filter: its status did not change,
+  only the label.
+- The walk opens a search on a Bangla text and on an EPUB with an author,
+  to see their drawn covers (19-cover-bn, 19-cover-author).
+
 ## Done when
 
-- [ ] This file and the review are committed before any code.
-- [ ] CI green, the walk included, with a new picture for every finding.
-- [ ] New strings in English, Bangla and Hindi.
+- [x] This file and the review are committed before any code.
+- [x] CI green, the walk included, with a new picture for every finding
+      (run 51502878501).
+- [x] New strings in English, Bangla and Hindi.
 - [ ] A native reader has checked the Bangla and Hindi.
