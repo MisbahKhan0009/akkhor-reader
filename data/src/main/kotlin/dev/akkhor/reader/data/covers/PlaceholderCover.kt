@@ -22,6 +22,7 @@ object PlaceholderCover {
     private const val TEXT = 0xFFF3EEE4.toInt()
     private const val SIDE = W * 0.1f
     private const val RULE = H * 0.62f
+    private const val FLAGS = Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
 
     private val serif: Typeface by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(Typeface.SERIF, 600, false) else Typeface.create(Typeface.SERIF, Typeface.BOLD)
@@ -66,18 +67,22 @@ object PlaceholderCover {
 
     /** [size], or as much smaller, down to two thirds, as keeps the longest word on one line. */
     private fun whole(title: String, size: Float): Float {
-        val paint = TextPaint().apply {
-            typeface = serif
-            textSize = size
+        // Measured again at every size: a phone may round the letters' widths, so they do not shrink evenly.
+        val paint = TextPaint(FLAGS).apply { typeface = serif }
+        val words = title.split(' ')
+        var s = size
+        while (s > size * 0.67f) {
+            paint.textSize = s
+            if (words.all { paint.measureText(it) <= (W - 2 * SIDE) * 0.98f }) break
+            s *= 0.97f
         }
-        val longest = title.split(' ').maxOf { paint.measureText(it) }
-        return size * ((W - 2 * SIDE - 1) / longest.coerceAtLeast(1f)).coerceIn(0.66f, 1f)
+        return s
     }
 
     private fun faded(alpha: Float): Int = (TEXT and 0xFFFFFF) or ((alpha * 255).toInt() shl 24)
 
     private fun layout(text: String, size: Float, lineHeight: Float, alpha: Float, lines: Int, spacing: Float = 0f): StaticLayout {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = TextPaint(FLAGS).apply {
             typeface = serif
             textSize = size
             color = faded(alpha)
