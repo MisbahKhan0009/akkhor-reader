@@ -175,11 +175,11 @@ private fun nativeName(tag: String): String = when (tag) {
     else -> "English"
 }
 
-/** A line in each language, so each card previews its own script and digits. */
+/** The first letters and digits of each script, so a card shows how the app will look and claims nothing about the phone. */
 private fun preview(tag: String): String = when (tag) {
-    "bn" -> "১২৮টি বই"
-    "hi" -> "१२८ किताबें"
-    else -> "128 books"
+    "bn" -> "ক খ গ · ১ ২ ৩"
+    "hi" -> "क ख ग · १ २ ३"
+    else -> "A B C · 1 2 3"
 }
 
 @Composable
@@ -416,8 +416,10 @@ private fun Ready(language: String, onDone: (books: Int) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        AkText(name.substringAfterLast('/'), AkTheme.type.body.copy(fontWeight = FontWeight.Medium), maxLines = 1)
-                        AkText(name, AkTheme.type.footnote, color = AkTheme.colors.t2, maxLines = 1)
+                        val short = name.substringAfterLast('/')
+                        AkText(short, AkTheme.type.body.copy(fontWeight = FontWeight.Medium), maxLines = 1)
+                        // The path only where it says more than the name.
+                        if (short != name) AkText(name, AkTheme.type.footnote, color = AkTheme.colors.t2, maxLines = 1)
                     }
                     AkText(
                         LibraryLogic.digits(pluralStringResource(R.plurals.onb_books, count, count.toString()), language),
