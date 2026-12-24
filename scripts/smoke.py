@@ -280,6 +280,8 @@ def walk(s, engine_sha):
     s.tap("Look for books", "look everywhere")
     s.wait_for("Open library", "scan finished, ready screen (O05)", seconds=60)
     s.expect("2 books in 1 folder", "ready summary")
+    if sum(text == "Download" for text, _, _ in s.nodes()) != 1:
+        s.fail("the folder's name should show once (O05)")
     s.shot("03-ready")
     s.tap("Open library", "open library")
     s.wait_for("akkhor-smoke", "the book's card in the Library", seconds=30)
@@ -350,11 +352,12 @@ def walk(s, engine_sha):
         s.shot("04d-details")
         s.tap("Close", "close details")
 
-    s.tap("Archive", "archive tab")
-    s.shot("05-archive-light")
-    s.tap("Notes", "notes tab")
-    s.expect("Highlights and notes will show here.", "notes placeholder")
+    # Tabs with nothing behind them yet are not there.
+    for label in ("Archive", "Notes"):
+        if s.find(label):
+            s.fail(f"the {label} tab shows before it is built")
     # Back on another tab returns to the Library.
+    s.tap("Settings", "settings tab, then back")
     sh("input keyevent KEYCODE_BACK")
     time.sleep(1.5)
     s.expect("akkhor-smoke", "back returns to the Library")
@@ -598,6 +601,7 @@ def reader_languages(s, r):
         sh(f"cmd locale set-app-locales {PKG} --locales {tag}")
         sh(f"am start -W -n {PKG}/.MainActivity")
         time.sleep(5)
+        s.shot(f"43-{tag}-library")
         if not in_library(s, "The Long Walk"):
             s.fail(f"{tag}: the book is not in the Library")
             continue
@@ -953,6 +957,7 @@ def release(s, apk, engine_sha):
     sh(f"am start -W -n {PKG}/.MainActivity")
     time.sleep(3)
     s.shot("12-release-start")
+    s.expect("Continue reading, The Long Walk, Page 7 of", "the hero card and its page")
     s.alive("release start")
     s.tap("Settings", "release settings tab")
     s.shot("13-release-settings")
