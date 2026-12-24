@@ -89,6 +89,7 @@ before its code, and a review after it.
 | A1 Skeleton | Gradle modules, CI building the engine and the APK with a size report, `:engine` wrapper over the whole interface, `:design` tokens and base components, three languages, app shell with the tab bar. Done 2026-12-02 ([review](reviews/A1.md)). |
 | A2 Library | Onboarding (O01 to O05), scanning, Room, covers, Library (L01 to L14), book details, search over titles. Built and reviewed ([review](reviews/A2.md)); phone checks open ([where it stands](phases/A2.md#where-it-stands-after-the-second-session)). |
 | A3 Reader | Page view (PDF, CBZ) and reflow (EPUB, TXT, MOBI, FB2, PDF reflow), immersive and chrome states, themes, Appearance, side bar with knots, hold-to-repeat, positions saved, contents, go to page, end of book. Built and reviewed ([review](reviews/A3.md)); phone checks open ([where it stands](phases/A3.md#where-it-stands)). |
+| A3b Design faults | What the [design review](reviews/design-2026-12.md) found short of the spec: covers, hero card, controls and tabs that do nothing yet ([plan](phases/A3b.md)). Its proposals about the spec wait for the owner. |
 | A4 Annotations and search | Selection, highlights, notes, bookmarks, search in book and library, Notes tab and export. |
 | A5 Sharing and PDF extras | Share sheet, page range export with progress, quote cards, figure zoom, receiving files. |
 | A6 Comfort and settings | Warm light, eye comfort schedule, Settings (T01 to T08), archive and stats, states (X01 to X13), accessibility, landscape. |
