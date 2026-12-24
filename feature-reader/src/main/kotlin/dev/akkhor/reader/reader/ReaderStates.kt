@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.akkhor.reader.data.covers.Covers
+import dev.akkhor.reader.data.covers.PlaceholderCover
 import dev.akkhor.reader.data.db.BookEntity
 import dev.akkhor.reader.data.db.BookStatus
 import dev.akkhor.reader.design.AkButton
@@ -93,16 +94,18 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-/** The cover the Library made for [row], or null. */
+/** The cover the Library made for [row], or the one the app draws when it has none; null before that. */
 @Composable
 private fun coverOf(row: BookEntity?): ImageBitmap? {
     val context = LocalContext.current
     val name = row?.coverFile
-    val cover by produceState<ImageBitmap?>(null, name) {
-        value = if (name.isNullOrEmpty()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
+    val cover by produceState<ImageBitmap?>(null, row?.id, name) {
+        value = when {
+            row == null || name == null -> null
+            name == Covers.NONE -> withContext(Dispatchers.Default) {
+                PlaceholderCover.draw(row.displayTitle, row.authorList.firstOrNull(), row.format, card = false).asImageBitmap()
+            }
+            else -> withContext(Dispatchers.IO) {
                 Covers.file(context, name).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
             }
         }
@@ -295,7 +298,8 @@ internal fun TapTip(onDone: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxSize()
-            .background(c.bg.copy(alpha = 0.97f))
+            // Opaque: no words of the page behind the words of the tip.
+            .background(c.bg)
             .pointerInput(Unit) { detectTapGestures { } }
             .semantics { paneTitle = title }
             .drawBehind {
@@ -402,7 +406,7 @@ internal fun EndCard(
                     }
                     Column(Modifier.weight(1f)) {
                         AkText(next.displayTitle, AkTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
-                        AkText(if (next.status == BookStatus.NEW) next.format.uppercase() else next.format.uppercase() + " · " + words.percent(next.progress), AkTheme.type.footnote, color = c.t2)
+                        AkText(if (next.status == BookStatus.NEW || next.progress <= 0.0) next.format.uppercase() else next.format.uppercase() + " · " + words.percent(next.progress), AkTheme.type.footnote, color = c.t2)
                     }
                     AkIcon(AkIcons.ChevronRight, c.t3, size = 14.dp)
                 }

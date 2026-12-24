@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import dev.akkhor.reader.data.covers.Covers
+import dev.akkhor.reader.data.covers.PlaceholderCover
+import dev.akkhor.reader.data.db.BookEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,16 +30,33 @@ internal object CoverCache {
     }
 }
 
-/** The cover [name] under files/covers, decoded once; null while it decodes or when there is none. */
+/**
+ * The cover of [book], decoded once; null while it decodes, or before the
+ * first scan of the book made one. A book without a cover gets the one
+ * the app draws; [card] is its form for a Library card.
+ */
 @Composable
-internal fun rememberCover(name: String?): State<ImageBitmap?> {
+internal fun rememberCover(book: BookEntity, card: Boolean = false): State<ImageBitmap?> {
     val context = LocalContext.current
-    return produceState(initialValue = name?.let { CoverCache.get(it) }, name) {
-        if (name.isNullOrEmpty() || value != null) return@produceState
+    val file = book.coverFile
+    val title = book.displayTitle
+    val author = book.authorList.firstOrNull()
+    val key = when (file) {
+        null -> null
+        Covers.NONE -> listOf("drawn", card, book.format, author, title).joinToString("/")
+        else -> file
+    }
+    return produceState(initialValue = key?.let { CoverCache.get(it) }, key) {
+        // Another cover than the last one: what the cache has, else nothing until it is there.
+        value = key?.let { CoverCache.get(it) }
+        if (key == null || file == null || value != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            val file = Covers.file(context, name)
-            if (!file.isFile) return@withContext null
-            BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { CoverCache.put(name, it) }
+            val made = if (file == Covers.NONE) {
+                PlaceholderCover.draw(title, author, book.format, card)
+            } else {
+                Covers.file(context, file).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+            }
+            made?.asImageBitmap()?.also { CoverCache.put(key, it) }
         }
     }
 }

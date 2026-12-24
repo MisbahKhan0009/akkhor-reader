@@ -82,6 +82,18 @@ class LibraryUiTest {
     }
 
     @Test
+    fun theHeroSaysThePageTheBookWasLeftOn() {
+        var opened = 0
+        var shown by mutableStateOf(book("epub", BookStatus.READING, 0.04).copy(coverFile = "", page = 9, pageTotal = 214))
+        show { HeroCard(shown, words, "en") { opened++ } }
+        compose.onNodeWithContentDescription("Continue reading, Linear Algebra, Page 9 of 214").performClick()
+        assertEquals(1, opened)
+        // Not counted yet: what the card says.
+        compose.runOnIdle { shown = shown.copy(page = null, pageTotal = null) }
+        compose.onNodeWithContentDescription("Continue reading, Linear Algebra, 4%").assertExists()
+    }
+
+    @Test
     fun theEmptyLibrarySaysWhatWasSearched() {
         compose.setContent {
             AkTheme(dark = true, glassBlur = false, reduceMotion = true) {

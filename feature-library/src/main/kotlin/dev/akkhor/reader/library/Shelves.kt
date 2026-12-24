@@ -95,7 +95,7 @@ internal fun ShelfFan(books: List<BookEntity>, modifier: Modifier = Modifier) {
         val places = listOf(9.dp to 0f, 18.dp to 6f, 0.dp to -6f)
         books.take(3).indices.reversed().forEach { i ->
             val (x, turn) = places[i]
-            val cover by rememberCover(books[i].coverFile)
+            val cover by rememberCover(books[i])
             Box(
                 Modifier
                     .offset(x = x, y = if (i == 0) 0.dp else 2.dp)

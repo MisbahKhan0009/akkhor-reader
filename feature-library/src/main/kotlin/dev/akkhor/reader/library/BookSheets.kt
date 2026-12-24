@@ -70,7 +70,7 @@ internal fun Scrim(onClose: () -> Unit) {
 internal fun BoxScope.BookDetails(book: BookEntity, language: String, onClose: () -> Unit) {
     val c = AkTheme.colors
     val context = LocalContext.current
-    val cover by rememberCover(book.coverFile)
+    val cover by rememberCover(book)
     val dateFormat = remember(context) { DateFormat.getMediumDateFormat(context) }
     fun date(ms: Long?): String? = ms?.let { LibraryLogic.digits(dateFormat.format(Date(it)), language) }
     val rows = listOfNotNull(

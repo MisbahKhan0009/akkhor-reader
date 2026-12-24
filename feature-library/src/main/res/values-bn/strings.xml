@@ -16,6 +16,7 @@
     <string name="sort_progress">অগ্রগতি</string>
     <string name="sort_label">সাজানো: %s</string>
     <string name="continue_reading">পড়া চালিয়ে যান</string>
+    <string name="page_of">পৃষ্ঠা %1$s / %2$s</string>
     <string name="scanning_now">বই খোঁজা হচ্ছে</string>
     <string name="empty_title">কোনো বই পাওয়া যায়নি</string>
     <string name="empty_where_device">পুরো ফোনে খোঁজা হয়েছে, অ্যাপের ডেটা আর লুকানো ফোল্ডার বাদে।</string>

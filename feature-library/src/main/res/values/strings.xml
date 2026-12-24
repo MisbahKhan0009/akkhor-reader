@@ -16,6 +16,7 @@
     <string name="sort_progress">Progress</string>
     <string name="sort_label">Sort: %s</string>
     <string name="continue_reading">Continue reading</string>
+    <string name="page_of">Page %1$s of %2$s</string>
     <string name="scanning_now">Looking for books</string>
     <string name="empty_title">No books found</string>
     <string name="empty_where_device">Searched the whole phone, except app data and hidden folders.</string>

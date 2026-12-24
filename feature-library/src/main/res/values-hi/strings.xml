@@ -16,6 +16,7 @@
     <string name="sort_progress">प्रगति</string>
     <string name="sort_label">क्रम: %s</string>
     <string name="continue_reading">पढ़ना जारी रखें</string>
+    <string name="page_of">पृष्ठ %1$s / %2$s</string>
     <string name="scanning_now">किताबें खोजी जा रही हैं</string>
     <string name="empty_title">कोई किताब नहीं मिली</string>
     <string name="empty_where_device">पूरे फ़ोन में खोजा गया, ऐप डेटा और छिपे फ़ोल्डरों को छोड़कर।</string>
