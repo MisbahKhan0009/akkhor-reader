@@ -47,10 +47,8 @@ import dev.akkhor.reader.design.TabBarRow
 import dev.akkhor.reader.design.TabItem
 import dev.akkhor.reader.data.settings.AppSettings
 import dev.akkhor.reader.data.settings.Settings
-import dev.akkhor.reader.library.ArchiveScreen
 import dev.akkhor.reader.library.LibraryScreen
 import dev.akkhor.reader.library.LibrarySearchField
-import dev.akkhor.reader.notes.NotesScreen
 import dev.akkhor.reader.onboarding.OnboardingFlow
 import dev.akkhor.reader.reader.ReaderScreen
 import dev.akkhor.reader.settings.SettingsScreen
@@ -59,7 +57,7 @@ import kotlinx.coroutines.launch
 import dev.akkhor.reader.design.R as DesignR
 
 /**
- * The app shell (A1): four top-level screens under one glass backdrop,
+ * The app shell (A1): the top-level screens under one glass backdrop,
  * the tab bar and the search button, dark or light as the phone is, in
  * the interface language. Back on another tab returns to the Library.
  */
@@ -116,10 +114,9 @@ fun AkkhorShell(
         var sheetOpen by remember { mutableStateOf(false) }
         BackHandler(enabled = tab != 0 && query == null) { tab = 0 }
         BackHandler(enabled = query != null) { query = null }
+        // Archive (A6) and Notes (A4) get their tabs when there is something behind them.
         val tabs = listOf(
             TabItem(stringResource(R.string.tab_library), AkIcons.Library),
-            TabItem(stringResource(R.string.tab_archive), AkIcons.Archive),
-            TabItem(stringResource(R.string.tab_notes), AkIcons.Notes),
             TabItem(stringResource(R.string.tab_settings), AkIcons.Settings),
         )
         // Content ends clear of the tab bar: 62 dp bar, 8 dp above the
@@ -172,10 +169,8 @@ fun AkkhorShell(
                                 onQuery = { query = it },
                                 onSheet = { sheetOpen = it },
                             )
-                            1 -> ArchiveScreen(tabs[1].label, contentPadding)
-                            2 -> NotesScreen(tabs[2].label, contentPadding)
                             else -> SettingsScreen(
-                                title = tabs[3].label,
+                                title = tabs[1].label,
                                 contentPadding = contentPadding,
                                 language = language,
                                 languages = AppLanguage.supported,

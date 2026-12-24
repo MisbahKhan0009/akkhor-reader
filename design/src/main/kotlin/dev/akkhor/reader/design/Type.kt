@@ -38,7 +38,7 @@ data class AkType(
     val footnote: TextStyle,
     /** 12/16, no tracking. 12 sp is the floor (13 for Indic). */
     val caption: TextStyle,
-    /** Tab labels: 12/14 semibold (13/17 medium for Indic). */
+    /** Tab labels: 12/14 semibold (13/19 medium for Indic). */
     val tabLabel: TextStyle,
 )
 
@@ -81,7 +81,7 @@ fun indicType(family: FontFamily) = AkType(
     subhead = style(16, 23, FontWeight.Normal, NoTracking, family),
     footnote = style(14, 20, FontWeight.Normal, NoTracking, family),
     caption = style(13, 19, FontWeight.Normal, NoTracking, family),
-    tabLabel = style(13, 17, FontWeight.Medium, NoTracking, family),
+    tabLabel = style(13, 19, FontWeight.Medium, NoTracking, family),
 )
 
 /** The Bangla interface (Noto Sans Bengali). */
