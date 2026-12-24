@@ -201,7 +201,7 @@ class DaoTest {
 
     @Test
     fun everyOlderVersionOpensWithItsBooks() = runTest {
-        for (version in 1..2) olderVersionOpens(version)
+        for (version in 1..3) olderVersionOpens(version)
     }
 
     private suspend fun olderVersionOpens(version: Int) {
@@ -230,14 +230,37 @@ class DaoTest {
             old.version = version
         }
         val now = Room.databaseBuilder(context, AkkhorDatabase::class.java, name)
-            .addMigrations(AkkhorDatabase.MIGRATION_1_2, AkkhorDatabase.MIGRATION_2_3)
+            .addMigrations(AkkhorDatabase.MIGRATION_1_2, AkkhorDatabase.MIGRATION_2_3, AkkhorDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         val a = now.books().byPath("/a.pdf")!!
         assertEquals(0.25, a.progress, 0.0)
         assertNull(a.appearance)
+        assertNull(a.page)
         now.close()
         context.deleteDatabase(name)
+    }
+
+    @Test
+    fun thePageGoesWithThePlace() = runTest {
+        val books = db.books()
+        val a = add("/a.pdf", "f1")
+        books.savePosition(a.id, "loc", 0.5, 7, 12)
+        val read = books.get(a.id)!!
+        assertEquals(7 to 12, read.page to read.pageTotal)
+        // Unread starts over; its Undo brings the page back.
+        books.setStatus(listOf(a.id), BookStatus.NEW, null)
+        assertNull(books.get(a.id)!!.page)
+        books.restoreStatus(listOf(read))
+        assertEquals(7 to 12, books.get(a.id)!!.let { it.page to it.pageTotal })
+        // A place whose page is not counted has none, not the last one.
+        books.savePosition(a.id, "other", 0.6)
+        assertNull(books.get(a.id)!!.page)
+        books.setPage(a.id, 8, 12)
+        assertEquals(8, books.get(a.id)!!.page)
+        // Other content: other pages.
+        books.clearDerived(a.id)
+        assertNull(books.get(a.id)!!.pageTotal)
     }
 
     @Test

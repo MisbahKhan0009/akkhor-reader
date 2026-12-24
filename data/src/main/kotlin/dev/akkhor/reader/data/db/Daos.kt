@@ -61,7 +61,7 @@ abstract class BookDao {
     abstract suspend fun updateFiles(files: List<BookFileUpdate>)
 
     /** The file's content changed: its cover, length and page counts are made again. The place in it stays. */
-    @Query("UPDATE book SET cover_file = NULL, cover_tint = NULL, pages = NULL, length_chars = NULL, layout_key = NULL, screen_counts = NULL WHERE id = :id")
+    @Query("UPDATE book SET cover_file = NULL, cover_tint = NULL, pages = NULL, length_chars = NULL, layout_key = NULL, screen_counts = NULL, page = NULL, page_total = NULL WHERE id = :id")
     abstract suspend fun clearDerived(id: Long)
 
     /** One batch of the scanner in one transaction: cards appear while the scan runs. */
@@ -148,7 +148,7 @@ abstract class BookDao {
 
     // --- the user's columns --------------------------------------------------
 
-    @Query("UPDATE book SET status = :status, finished_at = :finishedAt, progress = CASE WHEN :status = 'new' THEN 0 ELSE progress END, locator = CASE WHEN :status = 'new' THEN NULL ELSE locator END WHERE id IN (:ids)")
+    @Query("UPDATE book SET status = :status, finished_at = :finishedAt, progress = CASE WHEN :status = 'new' THEN 0 ELSE progress END, locator = CASE WHEN :status = 'new' THEN NULL ELSE locator END, page = CASE WHEN :status = 'new' THEN NULL ELSE page END, page_total = CASE WHEN :status = 'new' THEN NULL ELSE page_total END WHERE id IN (:ids)")
     protected abstract suspend fun setStatusPart(ids: List<Long>, status: String, finishedAt: Long?)
 
     /** Mark finished or unread (L04, L05). An unread book starts from the beginning. */
@@ -162,7 +162,7 @@ abstract class BookDao {
     /** Undo of [setStatus]: only what it changed goes back to what [rows] held. */
     @Transaction
     open suspend fun restoreStatus(rows: List<BookEntity>) =
-        updateStatus(rows.map { BookStatusUpdate(it.id, it.status, it.progress, it.locator, it.finishedAt) })
+        updateStatus(rows.map { BookStatusUpdate(it.id, it.status, it.progress, it.locator, it.finishedAt, it.page, it.pageTotal) })
 
     @Query("UPDATE book SET removed = :removed WHERE id IN (:ids)")
     protected abstract suspend fun setRemovedPart(ids: List<Long>, removed: Boolean)
@@ -188,9 +188,13 @@ abstract class BookDao {
     @Query("UPDATE book SET opened_at = :now, status = CASE WHEN status = 'new' THEN 'reading' ELSE status END WHERE id = :id")
     abstract suspend fun markOpened(id: Long, now: Long)
 
-    /** Where the reader is. A finished book stays finished while it is read again. */
-    @Query("UPDATE book SET locator = :locator, progress = :progress, status = CASE WHEN status = 'new' THEN 'reading' ELSE status END WHERE id = :id")
-    abstract suspend fun savePosition(id: Long, locator: String, progress: Double)
+    /** Where the reader is, and the [page] of [total] it showed there, when known. A finished book stays finished while it is read again. */
+    @Query("UPDATE book SET locator = :locator, progress = :progress, page = :page, page_total = :total, status = CASE WHEN status = 'new' THEN 'reading' ELSE status END WHERE id = :id")
+    abstract suspend fun savePosition(id: Long, locator: String, progress: Double, page: Int? = null, total: Int? = null)
+
+    /** The page of the place that is saved already: its pages were counted after it. */
+    @Query("UPDATE book SET page = :page, page_total = :total WHERE id = :id")
+    abstract suspend fun setPage(id: Long, page: Int, total: Int)
 
     @Query("UPDATE book SET appearance = :appearance WHERE id = :id")
     abstract suspend fun setAppearance(id: Long, appearance: String?)

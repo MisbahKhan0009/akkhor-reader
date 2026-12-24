@@ -477,7 +477,8 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         saveJob?.cancel()
         unsaved = false
         val anchor = pager?.takeIf { !it.isLost }?.anchor ?: return
-        afterwards.launch { db.books().savePosition(bookId, anchor, 1.0) }
+        val total = count?.numbers?.total
+        afterwards.launch { db.books().savePosition(bookId, anchor, 1.0, total, total) }
     }
 
     private fun findNext() {
@@ -589,6 +590,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
                     PageNumbers(IntArray(pageCount) { 1 }),
                     chapters.all.map { ScreenRef(pageOf(it.locator) ?: 0, 0) },
                 )
+                savePage()
                 return@launch
             }
             // A size being dragged ends in one count, not twenty.
@@ -607,6 +609,7 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
                 val stored = row?.takeIf { it.layoutKey == key }?.screenCounts
                 val done = LayoutCount.decode(stored, all, entries.size) ?: countAll(second, all, f, with, entries)
                 count = done
+                savePage()
                 if (stored == null) {
                     val text = done.encode()
                     row = row?.copy(layoutKey = key, screenCounts = text)
@@ -689,8 +692,23 @@ internal class ReaderSession(context: Context, val bookId: Long, dark: Boolean) 
         val place = pager?.takeIf { !it.isLost }?.anchor ?: return
         if (shot == null) return
         val progress = progress
+        val page = pageShown()
         unsaved = false
-        afterwards.launch { db.books().savePosition(bookId, place, progress) }
+        afterwards.launch { db.books().savePosition(bookId, place, progress, page?.first, page?.second) }
+    }
+
+    /** The page on screen and of how many, as the bars say it; null until the pages are counted. */
+    private fun pageShown(): Pair<Int, Int>? {
+        val n = count?.numbers ?: return null
+        val at = shot?.window?.current ?: return null
+        return n.pageOf(at.ref) to n.total
+    }
+
+    /** The count is there: the saved place gets its page, for the hero card. */
+    private fun savePage() {
+        val (page, total) = pageShown() ?: return
+        if (pager?.isLost != false) return
+        afterwards.launch { db.books().setPage(bookId, page, total) }
     }
 
     /** Takes the book out of the library; the file stays (X02). */

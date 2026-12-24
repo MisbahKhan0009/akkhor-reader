@@ -71,6 +71,9 @@ data class BookEntity(
     @ColumnInfo(name = "layout_key") val layoutKey: String? = null,
     /** Screens per reading unit (JSON), so page numbers show at once next time. */
     @ColumnInfo(name = "screen_counts") val screenCounts: String? = null,
+    /** The page at [locator] as the reader showed it, from 1, and of how many; null until the pages were counted. */
+    val page: Int? = null,
+    @ColumnInfo(name = "page_total") val pageTotal: Int? = null,
 ) {
     /** The title to show: the book's own, else the file name without its extension. */
     val displayTitle: String
@@ -113,6 +116,8 @@ data class BookStatusUpdate(
     val progress: Double,
     val locator: String?,
     @ColumnInfo(name = "finished_at") val finishedAt: Long?,
+    val page: Int?,
+    @ColumnInfo(name = "page_total") val pageTotal: Int?,
 )
 
 /** Automatic shelves; custom shelves have none. */
